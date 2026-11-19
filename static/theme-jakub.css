@@ -6,19 +6,7 @@ body.is-action-sheet-open #cw-bubble-holder,
 body.is-action-sheet-open .woot-widget-bubble,
 body.is-action-sheet-open .woot-widget-holder,
 body.is-action-sheet-open .woot--bubble-holder,
-body.is-action-sheet-open .cw-bubble-tooltip,
-body:has(#resultActions:not(.hidden)) #cw-widget-holder,
-body:has(#resultActions:not(.hidden)) #cw-bubble-holder,
-body:has(#resultActions:not(.hidden)) .woot-widget-bubble,
-body:has(#resultActions:not(.hidden)) .woot-widget-holder,
-body:has(#resultActions:not(.hidden)) .woot--bubble-holder,
-body:has(#resultActions:not(.hidden)) .cw-bubble-tooltip,
-body:has(#targetAppCheck:not(.hidden)) #cw-widget-holder,
-body:has(#targetAppCheck:not(.hidden)) #cw-bubble-holder,
-body:has(#targetAppCheck:not(.hidden)) .woot-widget-bubble,
-body:has(#targetAppCheck:not(.hidden)) .woot-widget-holder,
-body:has(#targetAppCheck:not(.hidden)) .woot--bubble-holder,
-body:has(#targetAppCheck:not(.hidden)) .cw-bubble-tooltip {
+body.is-action-sheet-open .cw-bubble-tooltip {
   visibility: hidden !important;
   pointer-events: none !important;
 }
