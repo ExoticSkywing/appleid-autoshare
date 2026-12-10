@@ -35,7 +35,6 @@ const state = {
   unknownErrorStage: "",
   turnstileLoading: false,
   turnstileReady: false,
-  restartedAccounts: new Set(),
 };
 
 const byId = (id) => document.getElementById(id);
@@ -98,7 +97,169 @@ function playSound(name) {
   try {
     if (window.RelaySound) window.RelaySound.play(name);
   } catch (_) {
-    // Audio feedback is optional and must never interrupt the task flow.
+    // 音频反馈为可选增强，绝不阻塞主流程
+  }
+}
+
+function startHoldSound(durationMs = 1200) {
+  try {
+    if (window.RelaySound?.startHoldTone) window.RelaySound.startHoldTone(durationMs);
+  } catch (_) {
+    // 忽略蓄力音效异常
+  }
+}
+
+function stopHoldSound() {
+  try {
+    if (window.RelaySound?.stopHoldTone) window.RelaySound.stopHoldTone();
+  } catch (_) {
+    // 忽略停止蓄力音效异常
+  }
+}
+
+// 懒加载全屏无阻挡 GPU 特效容器（z-index: 55），彻底破框绽放且不引发布局滚动
+function getAuraFxLayer() {
+  let layer = document.getElementById("auraFxLayer");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "auraFxLayer";
+    layer.className = "aura-fx-layer";
+    layer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(layer);
+  }
+  return layer;
+}
+
+// 在顶层叠加层按实时视口坐标渲染纯正圆形羽化光涟漪与三档星芒粒子
+function spawnAuraBurst(
+  targetOrRect,
+  { count = 13, minRadius = 55, maxRadius = 115, waveMode = "copy", spreadRect = false, rippleCenter = null } = {}
+) {
+  if (motionQuery.matches || !targetOrRect) return;
+  const targetEl = targetOrRect instanceof Element ? targetOrRect : null;
+  const rect = targetEl ? targetEl.getBoundingClientRect() : targetOrRect;
+  if (!rect || (rect.width === 0 && rect.height === 0)) return;
+
+  const layer = getAuraFxLayer();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const rCx = rippleCenter ? rippleCenter.x : cx;
+  const rCy = rippleCenter ? rippleCenter.y : cy;
+
+  const createCircleRipple = (className, sizePx, ttlMs) => {
+    const ripple = document.createElement("span");
+    ripple.className = `aura-circle-ripple ${className}`;
+    ripple.style.left = `${rCx.toFixed(1)}px`;
+    ripple.style.top = `${rCy.toFixed(1)}px`;
+    ripple.style.width = `${sizePx}px`;
+    ripple.style.height = `${sizePx}px`;
+    layer.appendChild(ripple);
+    window.setTimeout(() => ripple.remove(), ttlMs);
+  };
+
+  if (waveMode === "hold") {
+    // 以正圆能量核为中心扩散双层纯正圆形柔光涟漪（980ms + 延迟余波 1220ms）
+    createCircleRipple("is-primary", 320, 1050);
+    createCircleRipple("is-aftershock", 420, 1440);
+  } else if (waveMode === "copy") {
+    // 复制触点轻柔正圆羽化涟漪（820ms）
+    createCircleRipple("is-copy-ripple", 200, 880);
+  }
+
+  const safeCount = Math.max(1, count);
+  const cleanupMs = waveMode === "hold" ? 1550 : 1240;
+  for (let index = 0; index < safeCount; index += 1) {
+    const spark = document.createElement("span");
+    const kind = index % 3 === 0 ? "aura-spark-lg" : index % 3 === 1 ? "aura-spark-md" : "aura-spark-ember";
+    spark.className = `aura-spark ${kind}`;
+    // 使用带微调的确定性分布保证圆周覆盖均匀且富含自然随机层次感
+    const jitter = ((index * 37) % 100) / 100;
+    const angle = (Math.PI * 2 * index) / safeCount + (jitter - 0.5) * 0.42;
+    const originX = spreadRect ? rect.left + rect.width * (0.06 + 0.88 * ((index + 0.5) / safeCount)) : cx;
+    const originY = spreadRect ? cy + ((index % 2 === 0 ? -1 : 1) * rect.height * (0.18 + jitter * 0.24)) : cy;
+    const dist = minRadius + (maxRadius - minRadius) * ((0.22 + jitter * 0.78));
+    const tx = Math.cos(angle) * dist;
+    const ty = Math.sin(angle) * dist - 8;
+    const baseDur = waveMode === "hold" ? 1050 + Math.round(jitter * 400) : 900 + Math.round(jitter * 250);
+    const delay = waveMode === "hold" ? (index % 5) * 28 : (index % 4) * 20;
+
+    spark.style.setProperty("--x", `${originX.toFixed(1)}px`);
+    spark.style.setProperty("--y", `${originY.toFixed(1)}px`);
+    spark.style.setProperty("--tx", `${tx.toFixed(1)}px`);
+    spark.style.setProperty("--ty", `${ty.toFixed(1)}px`);
+    spark.style.setProperty("--scale", (0.85 + jitter * 0.45).toFixed(2));
+    spark.style.setProperty("--dur", `${baseDur}ms`);
+    spark.style.setProperty("--delay", `${delay}ms`);
+    layer.appendChild(spark);
+    window.setTimeout(() => spark.remove(), cleanupMs);
+  }
+}
+
+// 蓄满瞬间在按钮内部打出翠白核闪、双道斜切扫光，并以正圆能量核为中心扩散柔光涟漪与星芒粒子
+function triggerHoldReleaseBurst(holdBtn) {
+  if (motionQuery.matches || !holdBtn) return;
+  const mask = holdBtn.querySelector(".security-hold-fill-mask") || holdBtn;
+  const flash = document.createElement("span");
+  flash.className = "security-hold-flash";
+  flash.setAttribute("aria-hidden", "true");
+  mask.appendChild(flash);
+  window.setTimeout(() => flash.remove(), 260);
+
+  const doubleSweep = document.createElement("span");
+  doubleSweep.className = "aura-cleave-sweep is-double-cleave";
+  doubleSweep.setAttribute("aria-hidden", "true");
+  mask.appendChild(doubleSweep);
+  window.setTimeout(() => doubleSweep.remove(), 1000);
+
+  const ringEl = holdBtn.querySelector(".security-hold-ring");
+  const ringRect = ringEl ? ringEl.getBoundingClientRect() : null;
+  const rippleCenter = ringRect
+    ? { x: ringRect.left + ringRect.width / 2, y: ringRect.top + ringRect.height / 2 }
+    : null;
+
+  spawnAuraBurst(holdBtn, {
+    count: 19,
+    minRadius: 70,
+    maxRadius: 150,
+    waveMode: "hold",
+    spreadRect: true,
+    rippleCenter,
+  });
+}
+
+// 复制成功统一斜切激光流光（680ms）与顶层破框微粒爆发反馈
+function triggerCopyCleaveEffect(button, { particleAnchorRect = null } = {}) {
+  if (motionQuery.matches) return;
+  const field = button?.closest?.(".credential-field") || null;
+  const cleaveHost = field || button;
+  if (cleaveHost) {
+    cleaveHost.classList.remove("is-aura-cleaving");
+    void cleaveHost.offsetWidth;
+    cleaveHost.classList.add("is-aura-cleaving");
+    const sweep = document.createElement("span");
+    sweep.className = "aura-cleave-sweep is-copy-cleave";
+    sweep.setAttribute("aria-hidden", "true");
+    cleaveHost.appendChild(sweep);
+    window.setTimeout(() => {
+      sweep.remove();
+      cleaveHost.classList.remove("is-aura-cleaving");
+    }, 740);
+  }
+  if (button && button !== cleaveHost) {
+    button.classList.remove("is-aura-cleaving");
+    void button.offsetWidth;
+    button.classList.add("is-aura-cleaving");
+    window.setTimeout(() => button.classList.remove("is-aura-cleaving"), 720);
+  }
+  const anchor = particleAnchorRect || button;
+  if (anchor) {
+    spawnAuraBurst(anchor, {
+      count: 13,
+      minRadius: 55,
+      maxRadius: 115,
+      waveMode: "copy",
+      spreadRect: false,
+    });
   }
 }
 
@@ -124,10 +285,11 @@ function showCopyConfirmation(text, sourceButton = null) {
   if (navigator.vibrate) navigator.vibrate(18);
   playSound("copy");
   window.clearTimeout(state.toastTimer);
+  // 底部确认浮条停留约 3.2 秒，确保用户清晰感知“复制成功”又不长时间遮挡底栏
   state.toastTimer = window.setTimeout(() => {
     toast.classList.add("hidden");
     toast.classList.remove("is-visible");
-  }, 4200);
+  }, 3200);
   announce(text);
 }
 
@@ -598,7 +760,6 @@ function syncUnknownErrorRecovery() {
   actions.querySelector(".result-choice-grid").classList.toggle("hidden", active);
   byId("unknownErrorBtn").setAttribute("aria-expanded", String(active));
   if (active) {
-    byId("appleautoActions").classList.add("hidden");
     byId("resultStoreBar").classList.add("hidden");
     byId("feedbackStep").textContent = "未知错误处理";
     byId("feedbackTitle").textContent = "遇到未知错误，按视频连续重试";
@@ -631,7 +792,6 @@ function showUnknownErrorFallback() {
 function returnFromUnknownErrorRecovery() {
   state.unknownErrorStage = "";
   byId("unknownErrorVideo").pause();
-  updateAccountUI(state.account);
   showResultChoices();
   byId("unknownErrorBtn").focus({ preventScroll: true });
   saveSession();
@@ -860,7 +1020,10 @@ function updateCopyUI() {
   }
 
   byId("appStoreInstruction").classList.toggle("hidden", !usernameCopied || passwordCopied || state.resultsVisible);
-  byId("accountEnteredButton").classList.toggle("hidden", usernameEntered);
+  const enteredBtn = byId("accountEnteredButton");
+  // 按钮移至 #securityGuide 下方与 #appStoreInstruction 同级，需独立控制显隐条件
+  const hideAccountEntered = !usernameCopied || passwordCopied || state.resultsVisible || usernameEntered;
+  enteredBtn.classList.toggle("hidden", hideAccountEntered);
   const preflight = byId("accountPreflight");
   const preflightOpen = !isExpert && state.preflightRevealed && !state.preflightAcknowledged && !state.resultsVisible;
   preflight.classList.toggle("hidden", !preflightOpen);
@@ -873,12 +1036,42 @@ function updateCopyUI() {
   storeLink.classList.toggle("is-unlocked", storeAvailable);
   storeLink.setAttribute("aria-disabled", String(!storeAvailable));
   const securityGuide = byId("securityGuide");
-  securityGuide.classList.toggle("hidden", isExpert || passwordCopied || state.resultsVisible || state.loginSucceeded || !usernameCopied || !state.securityRevealed);
+  const showSecurityGuide = !isExpert && !passwordCopied && !state.resultsVisible && !state.loginSucceeded && usernameCopied && state.securityRevealed;
+  securityGuide.classList.toggle("hidden", !showSecurityGuide);
+  if (!showSecurityGuide) {
+    securityGuide.open = false;
+    securityGuide.classList.remove("needs-confirmation", "is-acknowledged");
+    byId("securityGuideError").classList.add("hidden");
+    resetSecurityHold();
+  } else {
+    securityGuide.classList.toggle("is-acknowledged", state.securityAcknowledged);
+    if (state.securityAcknowledged) {
+      securityGuide.classList.remove("needs-confirmation");
+      byId("securityGuideError").classList.add("hidden");
+      syncSecurityHoldUI();
+    } else if (!securityHold.active) {
+      resetSecurityHold({ preserveHint: true });
+    }
+  }
   const securityCheck = byId("securityGuideCheck");
   if (securityCheck) securityCheck.checked = state.securityAcknowledged;
-  byId("accountEnteredButton").classList.toggle("is-gated", (!state.preflightAcknowledged || !state.securityAcknowledged) && !passwordCopied);
+  // 仅当安全引导已展开且尚未蓄力确认（或未通过账号前置确认）时进入锁止等待态，未展开前保持清晰主引导态
+  const securityWaitingConfirm = !isExpert && !passwordCopied && ((!state.preflightAcknowledged) || (state.securityRevealed && !state.securityAcknowledged));
+  enteredBtn.classList.toggle("is-gated", securityWaitingConfirm);
   const accountEnteredReady = !isExpert && !usernameEntered && !passwordCopied && state.preflightAcknowledged && state.securityAcknowledged;
-  byId("accountEnteredButton").classList.toggle("is-guided-next", accountEnteredReady);
+  enteredBtn.classList.toggle("is-guided-next", accountEnteredReady);
+  if (!enteredBtn.classList.contains("is-confirming")) {
+    const label = byId("accountEnteredLabel");
+    const glyph = enteredBtn.querySelector(".account-copy-glyph");
+    const lock = enteredBtn.querySelector(".account-copy-lock");
+    const check = enteredBtn.querySelector(".account-copy-check");
+    if (label) {
+      label.textContent = securityWaitingConfirm ? "先长按上方确认，解锁复制密码" : "已填好账号，复制密码";
+    }
+    if (glyph) glyph.classList.toggle("hidden", securityWaitingConfirm);
+    if (lock) lock.classList.toggle("hidden", !securityWaitingConfirm);
+    if (check) check.classList.add("hidden");
+  }
   const passwordGateButton = document.querySelector('[data-copy="password"]');
   if (passwordGateButton) passwordGateButton.classList.toggle("is-security-gated", !isExpert && !passwordCopied && (!state.preflightAcknowledged || !state.securityAcknowledged));
   byId("showResultsButton").classList.toggle("hidden", !passwordCopied || state.resultsVisible);
@@ -912,25 +1105,6 @@ function updateCopyUI() {
   }
 }
 
-function updateAccountUI(account) {
-  const isAppleAuto = Array.isArray(account?.features) && account.features.includes("source_appleauto");
-  const subActions = byId("appleautoActions");
-  if (subActions) subActions.classList.add("hidden");
-  const failedBtn = byId("loginFailedBtn");
-  if (failedBtn) {
-    failedBtn.classList.remove("hidden");
-    const strong = failedBtn.querySelector("strong");
-    const small = failedBtn.querySelector("small");
-    if (isAppleAuto) {
-      if (strong) strong.textContent = "要验证码 / 重复输密码";
-      if (small) small.textContent = "不用取验证码，点击查看解决办法";
-    } else {
-      if (strong) strong.textContent = "要验证码 / 重复输密码 → 更换账号";
-      if (small) small.textContent = "不用取验证码。关闭验证页后务必回到这里，点此换号";
-    }
-  }
-}
-
 function showAccount(account, options = {}) {
   state.account = account;
   state.leftForAttempt = false;
@@ -951,8 +1125,6 @@ function showAccount(account, options = {}) {
   byId("attemptCount").classList.toggle("hidden", state.resultsVisible);
   state.feedbackLocked = Boolean(options.feedbackLocked);
   byId("feedbackPanel").classList.remove("hidden");
-  updateAccountUI(account);
-  updateRestartBtnState();
   updateIntentUI();
   byId("archiveEdge").classList.remove("hidden");
   setPhase("ready", "accountView");
@@ -962,6 +1134,16 @@ function showAccount(account, options = {}) {
     replayMotion(field, "motion-field-enter");
   });
   updateCopyUI();
+  if (
+    options.restored &&
+    state.mode !== "expert" &&
+    state.securityRevealed &&
+    !state.securityAcknowledged &&
+    !state.copied.password &&
+    !state.resultsVisible
+  ) {
+    byId("securityGuide").open = true;
+  }
   setStoreLink(state.purchaseLink);
   saveSession();
   hideRecovery();
@@ -1739,8 +1921,307 @@ function requireAccountPreflightAcknowledgement() {
   return false;
 }
 
+const HOLD_DURATION_MS = 3500;
+const MAX_SUCTION_PARTICLES = 26;
+const securityHold = {
+  active: false,
+  pointerId: null,
+  startX: 0,
+  startY: 0,
+  startTime: 0,
+  progress: 0,
+  rafId: 0,
+  releaseRafId: 0,
+  hintTimer: 0,
+  relayTimer: 0,
+  lastParticleAt: 0,
+  activeSuctionCount: 0,
+  suctionSeed: 0,
+  keyboardActive: false,
+};
+
+function setHoldProgress(value) {
+  securityHold.progress = Math.max(0, Math.min(1, value));
+  const holdBtn = byId("securityGuideHoldBtn");
+  if (holdBtn) holdBtn.style.setProperty("--hold-progress", securityHold.progress.toFixed(4));
+}
+
+// 停止并平滑清场正在飞行中的向心吸能微粒（取消或复位时调用）
+function clearSuctionEffects({ immediate = false } = {}) {
+  const layer = document.getElementById("auraFxLayer");
+  securityHold.activeSuctionCount = 0;
+  if (!layer) return;
+  const activeNodes = layer.querySelectorAll(".aura-suction");
+  activeNodes.forEach((node) => {
+    if (immediate) {
+      node.remove();
+      return;
+    }
+    node.classList.add("is-fading");
+    window.setTimeout(() => node.remove(), 180);
+  });
+}
+
+// 在按钮外围 70~165px 生成一颗向心吸能粒子并按先慢后快引力轨迹吸入能量核
+function emitSuctionParticle(holdBtn, progress) {
+  if (motionQuery.matches || !holdBtn || securityHold.activeSuctionCount >= MAX_SUCTION_PARTICLES) return;
+  const rect = holdBtn.getBoundingClientRect();
+  if (!rect || (rect.width === 0 && rect.height === 0)) return;
+
+  const ringEl = holdBtn.querySelector(".security-hold-ring");
+  const ringRect = ringEl ? ringEl.getBoundingClientRect() : null;
+  const ringCx = ringRect ? ringRect.left + ringRect.width / 2 : rect.left + 32;
+  const ringCy = ringRect ? ringRect.top + ringRect.height / 2 : rect.top + rect.height / 2;
+  const bladeX = rect.left + rect.width * Math.max(0.18, Math.min(0.95, progress));
+  // 70% 微粒吸向左侧旋转法阵能量核，30% 吸向推进中的等离子刀光前沿
+  const toCore = securityHold.suctionSeed % 10 < 7;
+  const targetX = toCore ? ringCx : bladeX;
+  const targetY = ringCy;
+
+  securityHold.suctionSeed += 1;
+  const seed = securityHold.suctionSeed;
+  const randA = ((seed * 73 + 19) % 100) / 100;
+  const randB = ((seed * 41 + 53) % 100) / 100;
+  const angle = Math.PI * 2 * ((seed * 0.6180339) % 1);
+  const dist = 70 + randA * 95;
+  const startX = targetX + Math.cos(angle) * dist;
+  const startY = targetY + Math.sin(angle) * dist;
+  const dx = targetX - startX;
+  const dy = targetY - startY;
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+
+  const spark = document.createElement("span");
+  let variant = "aura-suction-amber";
+  let durMs = 540 - Math.round(randB * 70);
+  if (progress >= 0.8) {
+    variant = "aura-suction-critical";
+    durMs = 360 - Math.round(randB * 55);
+  } else if (progress >= 0.45) {
+    variant = "aura-suction-streak";
+    durMs = 450 - Math.round(randB * 65);
+  }
+  spark.className = `aura-suction ${variant}`;
+  spark.style.setProperty("--sx", `${startX.toFixed(1)}px`);
+  spark.style.setProperty("--sy", `${startY.toFixed(1)}px`);
+  spark.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+  spark.style.setProperty("--dy", `${dy.toFixed(1)}px`);
+  spark.style.setProperty("--rot", `${deg.toFixed(1)}deg`);
+  spark.style.setProperty("--dur", `${durMs}ms`);
+
+  const layer = getAuraFxLayer();
+  securityHold.activeSuctionCount += 1;
+  layer.appendChild(spark);
+  window.setTimeout(() => {
+    if (spark.isConnected) {
+      spark.remove();
+      securityHold.activeSuctionCount = Math.max(0, securityHold.activeSuctionCount - 1);
+    }
+  }, durMs + 40);
+}
+
+function syncSecurityHoldUI() {
+  const holdBtn = byId("securityGuideHoldBtn");
+  const title = byId("securityGuideHoldTitle");
+  const hint = byId("securityGuideHoldHint");
+  if (!holdBtn) return;
+  holdBtn.classList.remove("is-holding", "is-holding-charging", "is-holding-critical", "is-hold-hint");
+  if (state.securityAcknowledged) {
+    setHoldProgress(1);
+    holdBtn.classList.add("is-acknowledged");
+    holdBtn.setAttribute("aria-pressed", "true");
+    if (title) title.textContent = "✓ 已确认安全提示";
+    if (hint) hint.textContent = "点击下方按钮即可直接复制密码";
+  } else {
+    holdBtn.classList.remove("is-acknowledged");
+    holdBtn.setAttribute("aria-pressed", "false");
+    if (title) title.textContent = "长按确认：先点“其他选项”，再点“不升级”";
+    if (hint && !holdBtn.classList.contains("is-hold-hint")) {
+      hint.textContent = "按住 3.5 秒蓄力解锁下方密码";
+    }
+  }
+}
+
+// 清理蓄力定时器、动画帧、停音并清理残余吸能节点，确保换号或重置后状态归零
+function resetSecurityHold({ preserveHint = false } = {}) {
+  if (securityHold.rafId) window.cancelAnimationFrame(securityHold.rafId);
+  if (securityHold.releaseRafId) window.cancelAnimationFrame(securityHold.releaseRafId);
+  securityHold.rafId = 0;
+  securityHold.releaseRafId = 0;
+  securityHold.active = false;
+  securityHold.pointerId = null;
+  securityHold.keyboardActive = false;
+  stopHoldSound();
+  clearSuctionEffects({ immediate: true });
+  const holdBtn = byId("securityGuideHoldBtn");
+  if (!holdBtn) return;
+  holdBtn.classList.remove("is-holding", "is-holding-charging", "is-holding-critical");
+  if (!preserveHint) {
+    window.clearTimeout(securityHold.hintTimer);
+    holdBtn.classList.remove("is-hold-hint");
+  }
+  if (!state.securityAcknowledged) {
+    setHoldProgress(0);
+  }
+  syncSecurityHoldUI();
+}
+
+function applySecurityAcknowledged({ burst = false } = {}) {
+  state.securityAcknowledged = true;
+  state.securityRevealed = true;
+  const check = byId("securityGuideCheck");
+  if (check) check.checked = true;
+  byId("securityGuideError").classList.add("hidden");
+  byId("securityGuide").classList.remove("needs-confirmation");
+  clearSuctionEffects({ immediate: false });
+  if (burst) {
+    if (navigator.vibrate) navigator.vibrate([20, 45, 30]);
+    playSound("holdUnlock");
+  } else {
+    playSound("check");
+  }
+  updateCopyUI();
+  saveSession();
+  const holdBtn = byId("securityGuideHoldBtn");
+  if (burst && holdBtn) {
+    triggerHoldReleaseBurst(holdBtn);
+  }
+  const enteredBtn = byId("accountEnteredButton");
+  if (enteredBtn && !enteredBtn.classList.contains("hidden")) {
+    replayMotion(enteredBtn, "motion-security-unlocked");
+    if (burst && !motionQuery.matches) {
+      window.clearTimeout(securityHold.relayTimer);
+      enteredBtn.classList.remove("is-energy-charged");
+      void enteredBtn.offsetWidth;
+      enteredBtn.classList.add("is-energy-charged");
+      const relaySweep = document.createElement("span");
+      relaySweep.className = "aura-cleave-sweep is-relay-sweep";
+      relaySweep.setAttribute("aria-hidden", "true");
+      enteredBtn.appendChild(relaySweep);
+      securityHold.relayTimer = window.setTimeout(() => {
+        relaySweep.remove();
+        enteredBtn.classList.remove("is-energy-charged");
+      }, 1520);
+    }
+    if (!motionQuery.matches) {
+      window.setTimeout(() => {
+        enteredBtn.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 70);
+    }
+  }
+  announce("已确认安全操作，现在可点击下方按钮复制密码。");
+}
+
+function cancelSecurityHold({ showGentleHint = true } = {}) {
+  if (!securityHold.active) return;
+  securityHold.active = false;
+  securityHold.pointerId = null;
+  securityHold.keyboardActive = false;
+  if (securityHold.rafId) window.cancelAnimationFrame(securityHold.rafId);
+  securityHold.rafId = 0;
+  stopHoldSound();
+  clearSuctionEffects({ immediate: false });
+  const holdBtn = byId("securityGuideHoldBtn");
+  if (!holdBtn) return;
+  holdBtn.classList.remove("is-holding", "is-holding-charging", "is-holding-critical");
+  const startProgress = securityHold.progress;
+  const releaseStart = performance.now();
+  // 中途松手使用约 450ms 平滑能量回缩动画回退归零
+  const releaseDuration = Math.max(160, Math.round(startProgress * 450));
+  if (securityHold.releaseRafId) window.cancelAnimationFrame(securityHold.releaseRafId);
+  const stepBack = (now) => {
+    const ratio = Math.min(1, (now - releaseStart) / releaseDuration);
+    const eased = 1 - Math.pow(1 - ratio, 2);
+    setHoldProgress(startProgress * (1 - eased));
+    if (ratio < 1) {
+      securityHold.releaseRafId = window.requestAnimationFrame(stepBack);
+    } else {
+      securityHold.releaseRafId = 0;
+      setHoldProgress(0);
+    }
+  };
+  if (startProgress > 0 && !motionQuery.matches) {
+    securityHold.releaseRafId = window.requestAnimationFrame(stepBack);
+  } else {
+    setHoldProgress(0);
+  }
+  if (showGentleHint && !state.securityAcknowledged) {
+    const hint = byId("securityGuideHoldHint");
+    holdBtn.classList.add("is-hold-hint");
+    if (hint) hint.textContent = "按住 3.5 秒不放即可完成确认";
+    window.clearTimeout(securityHold.hintTimer);
+    securityHold.hintTimer = window.setTimeout(() => {
+      holdBtn.classList.remove("is-hold-hint");
+      if (!securityHold.active && !state.securityAcknowledged && hint) {
+        hint.textContent = "按住 3.5 秒蓄力解锁下方密码";
+      }
+    }, 1800);
+  }
+}
+
+function startSecurityHold() {
+  if (state.securityAcknowledged || securityHold.active) return;
+  const holdBtn = byId("securityGuideHoldBtn");
+  if (!holdBtn) return;
+  if (securityHold.releaseRafId) window.cancelAnimationFrame(securityHold.releaseRafId);
+  securityHold.releaseRafId = 0;
+  window.clearTimeout(securityHold.hintTimer);
+  holdBtn.classList.remove("is-hold-hint", "is-holding-charging", "is-holding-critical");
+  byId("securityGuideError").classList.add("hidden");
+  const nowStart = performance.now();
+  securityHold.active = true;
+  securityHold.startTime = nowStart;
+  securityHold.lastParticleAt = 0;
+  setHoldProgress(0);
+  holdBtn.classList.add("is-holding");
+  const hint = byId("securityGuideHoldHint");
+  if (hint) hint.textContent = "保持按住，蓄力确认中… 3.5s";
+  startHoldSound(HOLD_DURATION_MS);
+  emitSuctionParticle(holdBtn, 0);
+
+  const tick = (now) => {
+    if (!securityHold.active) return;
+    const elapsed = now - securityHold.startTime;
+    const progress = Math.min(1, elapsed / HOLD_DURATION_MS);
+    setHoldProgress(progress);
+    const remaining = Math.max(0.1, (HOLD_DURATION_MS - elapsed) / 1000).toFixed(1);
+
+    // 三段进度更新文案与能量阶梯（聚焦能量核柔光场与内部流光）
+    if (progress >= 0.8) {
+      holdBtn.classList.add("is-holding-charging", "is-holding-critical");
+      if (hint) hint.textContent = `即将释放解锁… ${remaining}s`;
+    } else if (progress >= 0.45) {
+      holdBtn.classList.add("is-holding-charging");
+      holdBtn.classList.remove("is-holding-critical");
+      if (hint) hint.textContent = `能量汇聚中，继续按住… ${remaining}s`;
+    } else if (hint) {
+      hint.textContent = `保持按住，蓄力确认中… ${remaining}s`;
+    }
+
+    // 节流发射向心吸能微粒流（0~45%:150ms -> 45~80%:95ms -> 80~100%:55ms）
+    const particleGap = progress >= 0.8 ? 55 : progress >= 0.45 ? 95 : 150;
+    if (now - securityHold.lastParticleAt >= particleGap) {
+      securityHold.lastParticleAt = now;
+      emitSuctionParticle(holdBtn, progress);
+    }
+
+    if (progress >= 1) {
+      securityHold.active = false;
+      securityHold.pointerId = null;
+      securityHold.keyboardActive = false;
+      securityHold.rafId = 0;
+      stopHoldSound();
+      holdBtn.classList.remove("is-holding", "is-holding-charging", "is-holding-critical");
+      applySecurityAcknowledged({ burst: true });
+      return;
+    }
+    securityHold.rafId = window.requestAnimationFrame(tick);
+  };
+  securityHold.rafId = window.requestAnimationFrame(tick);
+}
+
 function requireSecurityAcknowledgement() {
   if (state.mode === "expert" || state.copied.password || state.securityAcknowledged) return true;
+  const wasRevealed = Boolean(state.securityRevealed);
   state.preflightRevealed = false;
   byId("accountPreflight").classList.remove("needs-confirmation");
   byId("accountPreflightError").classList.add("hidden");
@@ -1749,29 +2230,95 @@ function requireSecurityAcknowledgement() {
   state.securityRevealed = true;
   updateCopyUI();
   const guide = byId("securityGuide");
-  guide.classList.remove("hidden");
+  guide.classList.remove("hidden", "is-acknowledged");
   guide.open = true;
   guide.classList.add("needs-confirmation");
-  byId("securityGuideError").classList.remove("hidden");
-  byId("securityGuideCheck").focus({ preventScroll: true });
-  playSound("error");
-  byId("securityGuideCheck").scrollIntoView({ behavior: "smooth", block: "center" });
-  announce("请先阅读 Apple ID 安全提示，并勾选确认后再复制密码。" );
+  const holdBtn = byId("securityGuideHoldBtn");
+  // 首次展开先呈现两步图解与蓄力确认框，避免一上来弹出红字告警；若已展开仍未蓄力却强行点击，再展示引导提示
+  byId("securityGuideError").classList.toggle("hidden", !wasRevealed);
+  holdBtn?.focus({ preventScroll: true });
+  if (wasRevealed) {
+    playSound("error");
+    holdBtn?.scrollIntoView({ behavior: motionQuery.matches ? "auto" : "smooth", block: "center" });
+    announce("请先长按上方确认按钮 3.5 秒，解锁下方复制密码。");
+  } else {
+    playSound("open");
+    guide.scrollIntoView({ behavior: motionQuery.matches ? "auto" : "smooth", block: "start" });
+    announce("请先阅读两步安全提示，长按确认按钮 3.5 秒后即可复制密码。");
+  }
   return false;
 }
 
+const securityHoldBtn = byId("securityGuideHoldBtn");
+if (securityHoldBtn) {
+  // 拦截长按右键菜单与文字选中，防止 iPhone 长按弹出系统气泡
+  securityHoldBtn.addEventListener("contextmenu", (event) => event.preventDefault());
+  securityHoldBtn.addEventListener("selectstart", (event) => event.preventDefault());
+  securityHoldBtn.addEventListener("dragstart", (event) => event.preventDefault());
+
+  securityHoldBtn.addEventListener("pointerdown", (event) => {
+    if (event.button && event.button !== 0) return;
+    if (state.securityAcknowledged) return;
+    securityHold.pointerId = event.pointerId;
+    securityHold.startX = event.clientX;
+    securityHold.startY = event.clientY;
+    startSecurityHold();
+  });
+  securityHoldBtn.addEventListener("pointermove", (event) => {
+    if (!securityHold.active || event.pointerId !== securityHold.pointerId) return;
+    const distance = Math.hypot(event.clientX - securityHold.startX, event.clientY - securityHold.startY);
+    if (distance > 18) cancelSecurityHold({ showGentleHint: true });
+  });
+  const endPointerHold = (event) => {
+    if (!securityHold.active) return;
+    if (event.pointerId != null && securityHold.pointerId !== null && event.pointerId !== securityHold.pointerId) return;
+    cancelSecurityHold({ showGentleHint: true });
+  };
+  securityHoldBtn.addEventListener("pointerup", endPointerHold);
+  securityHoldBtn.addEventListener("pointercancel", endPointerHold);
+  securityHoldBtn.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse") endPointerHold(event);
+  });
+  securityHoldBtn.addEventListener("blur", () => cancelSecurityHold({ showGentleHint: false }));
+  // 键盘无障碍与减动效模式兜底支持
+  securityHoldBtn.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    if (event.repeat || state.securityAcknowledged) return;
+    if (motionQuery.matches) {
+      applySecurityAcknowledged({ burst: false });
+      return;
+    }
+    securityHold.keyboardActive = true;
+    startSecurityHold();
+  });
+  securityHoldBtn.addEventListener("keyup", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (securityHold.keyboardActive) cancelSecurityHold({ showGentleHint: true });
+  });
+  securityHoldBtn.addEventListener("click", () => {
+    if (motionQuery.matches && !state.securityAcknowledged) {
+      applySecurityAcknowledged({ burst: false });
+    }
+  });
+}
+
+// 保留隐藏 checkbox 变更监听作为程序化状态同步与无障碍兜底
 byId("securityGuideCheck").addEventListener("change", (event) => {
-  state.securityAcknowledged = Boolean(event.currentTarget.checked);
-  state.securityRevealed = true;
-  if (state.securityAcknowledged) playSound("check");
-  byId("securityGuideError").classList.add("hidden");
-  byId("securityGuide").classList.remove("needs-confirmation");
-  updateCopyUI();
-  saveSession();
-  announce(state.securityAcknowledged ? "已确认 Apple ID 安全提示的正确操作。" : "第一次复制密码前需要阅读并勾选确认。" );
+  const checked = Boolean(event.currentTarget.checked);
+  if (checked && !state.securityAcknowledged) {
+    applySecurityAcknowledged({ burst: true });
+  } else if (!checked) {
+    state.securityAcknowledged = false;
+    state.securityRevealed = true;
+    resetSecurityHold();
+    updateCopyUI();
+    saveSession();
+    announce("第一次复制密码前需要长按确认。");
+  }
 });
 
-async function copyPasswordAndContinue(button) {
+async function copyPasswordAndContinue(button, anchorRect = null) {
   if (!requireAccountPreflightAcknowledgement()) return false;
   if (!requireSecurityAcknowledgement()) return false;
   try {
@@ -1783,16 +2330,21 @@ async function copyPasswordAndContinue(button) {
     replayStepMotion(byId("passwordStep"));
     saveSession();
     const message = "密码复制成功，请返回 App Store 粘贴";
+    const enteredBtn = byId("accountEnteredButton");
     const label = byId("accountEnteredLabel");
-    const glyph = byId("accountEnteredButton").querySelector(".account-copy-glyph");
-    const check = byId("accountEnteredButton").querySelector(".account-copy-check");
+    const glyph = enteredBtn.querySelector(".account-copy-glyph");
+    const lock = enteredBtn.querySelector(".account-copy-lock");
+    const check = enteredBtn.querySelector(".account-copy-check");
     label.textContent = "密码已复制，请返回 App Store 粘贴";
     glyph.classList.add("hidden");
+    if (lock) lock.classList.add("hidden");
     check.classList.remove("hidden");
-    showCopyConfirmation(message, byId("accountEnteredButton"));
+    triggerCopyCleaveEffect(button, { particleAnchorRect: anchorRect });
+    showCopyConfirmation(message, enteredBtn);
     window.setTimeout(() => {
-      label.textContent = "已输入账号，一键复制密码";
+      label.textContent = "已填好账号，复制密码";
       glyph.classList.remove("hidden");
+      if (lock) lock.classList.add("hidden");
       check.classList.add("hidden");
     }, 2600);
     window.setTimeout(() => button.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
@@ -1806,10 +2358,11 @@ byId("accountEnteredButton").addEventListener("click", () => {
   if (button && !state.copied.password) {
     if (!requireAccountPreflightAcknowledgement()) return;
     if (!requireSecurityAcknowledgement()) return;
+    const anchorRect = byId("accountEnteredButton").getBoundingClientRect();
     state.usernameEntered = true;
     updateCopyUI();
     saveSession();
-    copyPasswordAndContinue(button);
+    copyPasswordAndContinue(button, anchorRect);
   }
 });
 let preflightSheetCloseTimer = null;
@@ -2009,7 +2562,10 @@ async function acknowledgePreflightAndCopy() {
     playSound("copy");
     updateCopyUI();
     const userBtn = document.querySelector('[data-copy="username"]');
-    if (userBtn) replayMotion(userBtn, "motion-copy-done");
+    if (userBtn) {
+      replayMotion(userBtn, "motion-copy-done");
+      triggerCopyCleaveEffect(userBtn);
+    }
     replayStepMotion(byId("accountStep"));
     showCopyConfirmation("Apple ID复制成功", userBtn || byId("accountPreflightCheck"));
     window.setTimeout(() => {
@@ -2186,16 +2742,6 @@ document.querySelectorAll("[data-result]").forEach((button) => {
       showNoviceExitGate(result);
       return;
     }
-    const isAppleAuto = Array.isArray(state.account?.features) && state.account.features.includes("source_appleauto");
-    if (result === "login_failed" && isAppleAuto) {
-      const sub = byId("appleautoActions");
-      if (sub) {
-        button.classList.add("hidden");
-        sub.classList.remove("hidden");
-        announce("请选择：重新获取密码重试，或更换下一个账号。");
-        return;
-      }
-    }
     submitFeedback(result);
   });
 });
@@ -2204,150 +2750,6 @@ byId("unknownErrorBtn")?.addEventListener("click", showUnknownErrorRecovery);
 byId("unknownErrorSuccessBtn")?.addEventListener("click", showUnknownErrorSuccessPath);
 byId("unknownErrorGiveUpBtn")?.addEventListener("click", showUnknownErrorFallback);
 byId("unknownErrorBackBtn")?.addEventListener("click", returnFromUnknownErrorRecovery);
-
-let restartSheetCloseTimer = null;
-let restartSheetCloseCleanup = null;
-let restartSheetTrigger = null;
-
-function cancelRestartSheetClose() {
-  window.clearTimeout(restartSheetCloseTimer);
-  restartSheetCloseTimer = null;
-  restartSheetCloseCleanup?.();
-  restartSheetCloseCleanup = null;
-}
-
-function openRestartConfirm() {
-  const sheet = byId("restartConfirmActionSheet");
-  if (!sheet || sheet.classList.contains("is-open")) return;
-  cancelRestartSheetClose();
-  restartSheetTrigger = document.activeElement;
-  sheet.classList.remove("hidden", "is-closing");
-  sheet.inert = false;
-  document.body.classList.add("is-action-sheet-open");
-  byId("workspace").inert = true;
-  document.querySelector(".skip-link").inert = true;
-  void sheet.offsetWidth;
-  sheet.classList.add("is-open");
-  byId("restartConfirmCancelBtn").focus({ preventScroll: true });
-}
-
-function closeRestartConfirm({ restoreFocus = true, afterClose = null } = {}) {
-  const sheet = byId("restartConfirmActionSheet");
-  if (!sheet || !sheet.classList.contains("is-open")) return;
-  sheet.classList.remove("is-open");
-  sheet.classList.add("is-closing");
-  sheet.inert = true;
-  byId("workspace").inert = false;
-  document.querySelector(".skip-link").inert = false;
-  if (restoreFocus) restartSheetTrigger?.focus({ preventScroll: true });
-  const panel = sheet.querySelector(".action-sheet-container");
-  const finish = () => {
-    if (!sheet.classList.contains("is-closing")) return;
-    cancelRestartSheetClose();
-    sheet.classList.add("hidden");
-    sheet.classList.remove("is-closing");
-    document.body.classList.remove("is-action-sheet-open");
-    afterClose?.();
-  };
-  const duration = Math.max(0, ...getComputedStyle(panel).transitionDuration.split(",").map((value) => {
-    const time = value.trim();
-    return parseFloat(time) * (time.endsWith("ms") ? 1 : 1000);
-  }));
-  if (motionQuery.matches || duration === 0) {
-    finish();
-    return;
-  }
-  const onExitEnd = (event) => {
-    if (event.target === panel && event.propertyName === "transform") finish();
-  };
-  panel.addEventListener("transitionend", onExitEnd);
-  restartSheetCloseCleanup = () => panel.removeEventListener("transitionend", onExitEnd);
-  restartSheetCloseTimer = window.setTimeout(finish, duration + 100);
-}
-
-byId("restartConfirmActionSheet")?.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeRestartConfirm();
-  } else if (event.key === "Tab") {
-    event.preventDefault();
-    const next = document.activeElement === byId("restartConfirmSubmitBtn")
-      ? byId("restartConfirmCancelBtn") : byId("restartConfirmSubmitBtn");
-    next.focus({ preventScroll: true });
-  }
-});
-
-byId("restartConfirmActionSheet")?.querySelector(".action-sheet-backdrop")?.addEventListener("click", () => {
-  closeRestartConfirm();
-});
-byId("restartConfirmCancelBtn")?.addEventListener("click", () => closeRestartConfirm());
-byId("restartConfirmSubmitBtn")?.addEventListener("click", () => {
-  closeRestartConfirm({ restoreFocus: false, afterClose: executeRestartAccount });
-});
-
-async function executeRestartAccount() {
-  if (!state.account || state.busy) return;
-  const restartBtn = byId("appleautoRestartBtn");
-  setBusy(true);
-  announce("正在重置并获取新密码...");
-  if (restartBtn) {
-    restartBtn.disabled = true;
-    const strong = restartBtn.querySelector("strong");
-    if (strong) strong.textContent = "正在获取新密码...";
-  }
-  try {
-    const res = await jsonRequest("/api/v2/accounts/restart", {
-      method: "POST",
-      body: JSON.stringify({ account_id: state.account.id }),
-    });
-    if (res && res.ok && res.account) {
-      state.restartedAccounts.add(state.account.id);
-      showAccount(res.account, { restored: true });
-      announce("新密码已就绪，请重新复制并登录。");
-      showRecovery("新密码已就绪", "已生成最新密码，请重新复制密码在 App Store 登录。", null);
-    } else {
-      showRecovery("当前账号维护中", "正在为你更换下一个可用账号...", () => submitFeedback("login_failed"));
-      await submitFeedback("login_failed");
-    }
-  } catch (_) {
-    showRecovery("网络连接不稳定", "获取新密码超时，点击下方可直接更换下一个账号", () => submitFeedback("login_failed"));
-  } finally {
-    setBusy(false);
-    updateRestartBtnState();
-  }
-}
-
-function updateRestartBtnState() {
-  const restartBtn = byId("appleautoRestartBtn");
-  if (!restartBtn) return;
-  const isAlreadyRestarted = state.account && state.restartedAccounts.has(state.account.id);
-  const strong = restartBtn.querySelector("strong");
-  const small = restartBtn.querySelector("small");
-  if (isAlreadyRestarted) {
-    restartBtn.disabled = true;
-    if (strong) strong.textContent = "密码已更新";
-    if (small) small.textContent = "已是最新，若仍无法登录请换号";
-  } else {
-    restartBtn.disabled = false;
-    if (strong) strong.textContent = "重新获取密码";
-    if (small) small.textContent = "系统重置后用新密码再试";
-  }
-}
-
-const restartBtn = byId("appleautoRestartBtn");
-if (restartBtn) {
-  restartBtn.addEventListener("click", () => {
-    if (!state.account || state.busy || restartBtn.disabled) return;
-    openRestartConfirm();
-  });
-}
-
-const skipBtn = byId("appleautoSkipBtn");
-if (skipBtn) {
-  skipBtn.addEventListener("click", () => {
-    submitFeedback("login_failed");
-  });
-}
 
 document.querySelectorAll("[data-copy]").forEach((button) => {
   button.addEventListener("click", async () => {
@@ -2375,11 +2777,13 @@ document.querySelectorAll("[data-copy]").forEach((button) => {
       if (state.resultsVisible) {
         const fieldName = key === "username" ? "Apple ID" : "密码";
         saveSession();
+        triggerCopyCleaveEffect(button);
         showCopyConfirmation(`${fieldName}再次复制成功`, button);
         return;
       }
       updateCopyUI();
       replayMotion(button, "motion-copy-done");
+      triggerCopyCleaveEffect(button);
       if (!wasCopied) replayStepMotion(key === "username" ? byId("accountStep") : byId("passwordStep"));
       saveSession();
       const fieldName = key === "username" ? "Apple ID" : "密码";

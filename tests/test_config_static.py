@@ -26,17 +26,6 @@ def test_environment_runtime_controls_are_not_silently_ignored(monkeypatch) -> N
         "APP_ENV": "development",
         "START_POLLERS": "false",
         "SOURCE_A_POLL_SECONDS": "31",
-        "SOURCE_B_POLL_SECONDS": "37",
-        "SOURCE_C_ENABLED": "true",
-        "SOURCE_C_URL": "https://reserve.example.invalid/accounts",
-        "SOURCE_C_COOKIE": "opaque-synthetic-cookie",
-        "SOURCE_C_POLL_SECONDS": "301",
-        "SOURCE_C_SAMPLE_COUNT": "4",
-        "SOURCE_C_SAMPLE_JITTER_MIN_MS": "12",
-        "SOURCE_C_SAMPLE_JITTER_MAX_MS": "34",
-        "SOURCE_C_FRESHNESS_SECONDS": "601",
-        "SOURCE_C_UPSTREAM_MAX_AGE_SECONDS": "901",
-        "SOURCE_C_SLICE_TTL_SECONDS": "1201",
         "SOURCE_D_ENABLED": "true",
         "SOURCE_D_URL": "https://api.example.invalid/accounts",
         "SOURCE_D_COOKIE": "opaque-synthetic-cookie-d",
@@ -50,12 +39,10 @@ def test_environment_runtime_controls_are_not_silently_ignored(monkeypatch) -> N
         "SOURCE_QINGFENG_POLL_SECONDS": "61",
         "SOURCE_QINGFENG_FRESHNESS_SECONDS": "91",
         "SOURCE_QINGFENG_SLICE_TTL_SECONDS": "181",
+        # 兼容旧环境残留：下线源开关与空 URL 不得阻塞启动
+        "SOURCE_B_URL": "",
+        "SOURCE_C_ENABLED": "true",
         "SOURCE_APPLEAUTO_ENABLED": "true",
-        "SOURCE_APPLEAUTO_URL": "https://appleauto.example.invalid",
-        "SOURCE_APPLEAUTO_API_KEY": "synthetic-test-key",
-        "SOURCE_APPLEAUTO_POLL_SECONDS": "32",
-        "SOURCE_APPLEAUTO_FRESHNESS_SECONDS": "121",
-        "SOURCE_APPLEAUTO_SLICE_TTL_SECONDS": "301",
         "UPSTREAM_TIMEOUT_SECONDS": "9",
         "SOURCE_FRESHNESS_SECONDS": "42",
         "SOURCE_SLICE_TTL_SECONDS": "77",
@@ -71,11 +58,6 @@ def test_environment_runtime_controls_are_not_silently_ignored(monkeypatch) -> N
         monkeypatch.setenv(name, value)
     settings = Settings.from_env()
     assert settings.source_a_interval_seconds == 31
-    assert settings.source_b_interval_seconds == 37
-    assert settings.source_c_enabled is True
-    assert settings.source_c_sample_count == 4
-    assert settings.source_c_sample_jitter_ms == (12, 34)
-    assert settings.source_c_freshness_seconds == 601
     assert settings.source_d_enabled is True
     assert settings.source_d_interval_seconds == 302
     assert settings.source_d_freshness_seconds == 303
@@ -83,12 +65,6 @@ def test_environment_runtime_controls_are_not_silently_ignored(monkeypatch) -> N
     assert settings.source_qingfeng_interval_seconds == 61
     assert settings.source_qingfeng_freshness_seconds == 91
     assert settings.source_qingfeng_slice_ttl_seconds == 181
-    assert settings.source_appleauto_enabled is True
-    assert settings.source_appleauto_url == "https://appleauto.example.invalid"
-    assert settings.source_appleauto_api_key == "synthetic-test-key"
-    assert settings.source_appleauto_interval_seconds == 32
-    assert settings.source_appleauto_freshness_seconds == 121
-    assert settings.source_appleauto_slice_ttl_seconds == 301
     assert settings.upstream_timeout_seconds == 9
     assert settings.source_freshness_seconds == 42
     assert settings.source_slice_ttl_seconds == 77
@@ -101,43 +77,17 @@ def test_environment_runtime_controls_are_not_silently_ignored(monkeypatch) -> N
     assert settings.public_origin == "https://share.example.invalid"
 
 
-def test_appleauto_deployment_template_matches_runtime_defaults() -> None:
+def test_deployment_template_only_declares_retained_three_sources() -> None:
     text = (Path(__file__).parents[1] / ".env.example").read_text(encoding="utf-8")
-    entries = [line.split("=", 1) for line in text.splitlines() if line.startswith("SOURCE_APPLEAUTO_")]
-    values = dict(entries)
-    defaults = Settings()
-    assert len(entries) == len(values) == 6
-    assert values == {
-        "SOURCE_APPLEAUTO_ENABLED": str(defaults.source_appleauto_enabled).lower(),
-        "SOURCE_APPLEAUTO_URL": "",
-        "SOURCE_APPLEAUTO_API_KEY": "",
-        "SOURCE_APPLEAUTO_POLL_SECONDS": str(defaults.source_appleauto_interval_seconds),
-        "SOURCE_APPLEAUTO_FRESHNESS_SECONDS": str(defaults.source_appleauto_freshness_seconds),
-        "SOURCE_APPLEAUTO_SLICE_TTL_SECONDS": str(defaults.source_appleauto_slice_ttl_seconds),
-    }
-
-
-def test_appleauto_requires_endpoint_and_key_when_enabled() -> None:
-    base = Settings(
-        environment="test",
-        start_pollers=False,
-        source_appleauto_enabled=True,
-        source_appleauto_url="https://appleauto.example.invalid",
-        turnstile_test_mode=True,
-        turnstile_test_token="explicit-local-token",
-    )
-    with pytest.raises(ConfigurationError, match="SOURCE_APPLEAUTO_API_KEY"):
-        base.validated()
-    with pytest.raises(ConfigurationError, match="SOURCE_APPLEAUTO_API_KEY"):
-        base.with_overrides(source_appleauto_api_key="   ")
-    with pytest.raises(ConfigurationError, match="SOURCE_APPLEAUTO_URL"):
-        base.with_overrides(source_appleauto_url="", source_appleauto_api_key="synthetic-test-key")
-    with pytest.raises(ConfigurationError, match="SOURCE_APPLEAUTO_URL"):
-        base.with_overrides(
-            source_appleauto_url="http://appleauto.example.invalid",
-            source_appleauto_api_key="synthetic-test-key",
-        )
-    base.with_overrides(source_appleauto_api_key="synthetic-test-key").validated()
+    source_keys = [
+        line.split("=", 1)[0]
+        for line in text.splitlines()
+        if line.startswith("SOURCE_") and not line.startswith(("SOURCE_FRESHNESS_", "SOURCE_SLICE_"))
+    ]
+    assert not any(key.startswith(("SOURCE_B_", "SOURCE_C_", "SOURCE_APPLEAUTO_")) for key in source_keys)
+    assert "SOURCE_A_URL" in source_keys
+    assert "SOURCE_D_ENABLED" in source_keys
+    assert "SOURCE_QINGFENG_ENABLED" in source_keys
 
 
 def test_production_requires_origin_and_host_prefixed_cookie() -> None:
@@ -219,3 +169,63 @@ def test_login_result_uses_observable_account_page_evidence() -> None:
 
     assert 'data-login-result="success"' in markup
     assert 'data-result="login_failed"' in markup
+
+
+def test_security_guide_and_copy_password_button_flow_contract() -> None:
+    # 验证“复制密码”按钮位于安全提示勾选框正下方（</details> 之后）且具备完整解锁契约
+    root = Path(__file__).parents[1]
+    markup = (root / "static" / "index.html").read_text(encoding="utf-8")
+    script = (root / "static" / "app.js").read_text(encoding="utf-8")
+    theme_css = (root / "static" / "theme-jakub.css").read_text(encoding="utf-8")
+
+    guide_start = markup.index('id="securityGuide"')
+    guide_check = markup.index('id="securityGuideCheck"', guide_start)
+    guide_end = markup.index("</details>", guide_check)
+    entered_btn = markup.index('id="accountEnteredButton"')
+    appstore_end = markup.index('id="securityGuide"')
+
+    assert markup.index('id="appStoreInstruction"') < appstore_end
+    assert guide_start < guide_check < guide_end < entered_btn
+
+    assert "先长按上方确认，解锁复制密码" in script
+    assert "已填好账号，复制密码" in script
+    assert "motion-security-unlocked" in script
+    assert "is-acknowledged" in script
+    assert 'id="securityGuideHoldBtn"' in markup
+    assert ".account-entered-action.motion-security-unlocked" in theme_css
+    assert ".security-guide.is-acknowledged" in theme_css
+
+
+def test_login_result_three_tier_hierarchy_and_asset_versions() -> None:
+    # 验证登录状态三态层级结构（核心二选一 + 次级冷灰分区）、按钮契约及资源版本号递增
+    root = Path(__file__).parents[1]
+    markup = (root / "static" / "index.html").read_text(encoding="utf-8")
+    script = (root / "static" / "app.js").read_text(encoding="utf-8")
+    theme_css = (root / "static" / "theme-jakub.css").read_text(encoding="utf-8")
+
+    primary_start = markup.index('class="result-primary-choices"')
+    secondary_start = markup.index('class="result-secondary-choices"')
+    assert primary_start < secondary_start
+
+    success_btn = markup.index('data-login-result="success"', primary_start)
+    failed_btn = markup.index('id="loginFailedBtn"', primary_start)
+    unknown_btn = markup.index('id="unknownErrorBtn"', secondary_start)
+
+    assert primary_start < success_btn < failed_btn < secondary_start < unknown_btn
+    assert 'data-result="login_failed"' in markup
+    assert 'data-result="shadowrocket_available"' in markup
+    assert 'data-result="shadowrocket_missing"' in markup
+    assert 'data-login-unknown-error id="unknownErrorBtn"' in markup
+    assert 'id="restartButton"' in markup
+
+    # 确认旧版 AppleAuto 交互节点与样式已完全清除
+    for removed in ("appleautoActions", "restartConfirmActionSheet", "restartedAccounts"):
+        assert removed not in markup
+        assert removed not in script
+
+    # 验证次级弱化分区样式及核心资产版本已更新
+    assert ".result-secondary-choices" in theme_css
+    assert ".result-secondary-divider" in theme_css
+    assert "theme-jakub.css?v=20260920-79" in markup
+    assert "app.js?v=20260920-56" in markup
+    assert "sound.js?v=20260920-19" in markup

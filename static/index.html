@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://challenges.cloudflare.com" crossorigin>
   <link rel="dns-prefetch" href="https://challenges.cloudflare.com">
   <link rel="stylesheet" href="/assets/app.css?v=20260920-5">
-  <link rel="stylesheet" href="/assets/theme-jakub.css?v=20260920-71">
+  <link rel="stylesheet" href="/assets/theme-jakub.css?v=20260920-79">
   <link rel="stylesheet" href="/assets/theme-discord-colorway.css?v=20260920-40">
   <link rel="stylesheet" href="/assets/motion.css?v=20260827-11">
   <link rel="stylesheet" href="/assets/sound.css?v=20260823-2">
@@ -309,11 +309,6 @@
               </div>
             </div>
           </div>
-          <button id="accountEnteredButton" class="account-entered-action" type="button">
-            <svg class="account-copy-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
-            <span class="account-copy-check hidden" aria-hidden="true">✓</span>
-            <span id="accountEnteredLabel">已填好账号，复制密码</span>
-          </button>
         </div>
       </div>
 
@@ -343,13 +338,40 @@
               </button>
             </figure>
           </div>
-          <label class="security-confirm" for="securityGuideCheck">
-            <input id="securityGuideCheck" type="checkbox">
-            <span class="security-confirm-copy"><strong>我知道：先点“其他选项”，再点“不升级”</strong><small>确认后才能复制密码</small></span>
-          </label>
-          <p id="securityGuideError" class="security-guide-error hidden" role="alert">请先看完上方两步，再勾选确认。</p>
+          <div class="security-hold-wrap">
+            <input id="securityGuideCheck" type="checkbox" class="sr-only" tabindex="-1" aria-hidden="true">
+            <button type="button" id="securityGuideHoldBtn" class="security-hold-btn" aria-describedby="securityGuideHoldHint">
+              <span class="security-hold-fill-mask" aria-hidden="true">
+                <span class="security-hold-fill"></span>
+                <span class="security-hold-stream-wrap"><span class="security-hold-stream"></span></span>
+              </span>
+              <span class="security-hold-ring" aria-hidden="true">
+                <svg class="security-hold-progress-svg" viewBox="0 0 36 36">
+                  <circle class="security-hold-track" cx="18" cy="18" r="15"/>
+                  <circle class="security-hold-inner-orbit" cx="18" cy="18" r="11.5"/>
+                  <circle class="security-hold-arc" cx="18" cy="18" r="15"/>
+                </svg>
+                <svg class="security-hold-shield" viewBox="0 0 24 24">
+                  <path d="M12 3l7 3v5c0 4.5-3 8.2-7 9.8C8 19.2 5 15.5 5 11V6l7-3Z"/>
+                  <path d="m9.5 12 1.8 1.8 3.6-3.8"/>
+                </svg>
+              </span>
+              <span class="security-hold-copy">
+                <strong id="securityGuideHoldTitle">长按确认：先点“其他选项”，再点“不升级”</strong>
+                <small id="securityGuideHoldHint">按住 3.5 秒蓄力解锁下方密码</small>
+              </span>
+            </button>
+          </div>
+          <p id="securityGuideError" class="security-guide-error hidden" role="alert">请先长按上方确认按钮 3.5 秒，解锁下方复制密码。</p>
         </div>
       </details>
+
+      <button id="accountEnteredButton" class="account-entered-action hidden" type="button">
+        <svg class="account-copy-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+        <svg class="account-copy-lock hidden" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></svg>
+        <span class="account-copy-check hidden" aria-hidden="true">✓</span>
+        <span id="accountEnteredLabel">已填好账号，复制密码</span>
+      </button>
 
       <button id="showResultsButton" type="button" class="show-results show-results-primary hidden">
         已登录，确认结果
@@ -382,18 +404,24 @@
 
         </div>
         <div class="result-choice-grid">
-          <button type="button" data-login-result="success" class="result-action result-success">
-            <span class="result-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7"/></svg></span>
-            <span><strong>已显示账号，继续</strong><small id="loginSuccessHint">仅限已出现左图账号</small></span>
-          </button>
-          <button type="button" data-result="login_failed" id="loginFailedBtn" class="result-action">
-            <span class="result-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></span>
-            <span><strong>要验证码 / 重复输密码 → 更换账号</strong><small>关闭验证页后务必回到这里，点此换号</small></span>
-          </button>
-          <button type="button" data-login-unknown-error id="unknownErrorBtn" class="result-action result-action-unknown" aria-controls="unknownErrorRecovery" aria-expanded="false">
-            <span class="result-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></span>
-            <span><strong>验证失败 / 发生未知错误</strong><small>先不要换号，查看视频处理</small></span>
-          </button>
+          <div class="result-primary-choices">
+            <button type="button" data-login-result="success" class="result-action result-success">
+              <span class="result-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7"/></svg></span>
+              <span><strong>已显示账号，继续</strong><small id="loginSuccessHint">仅限已出现左图账号</small></span>
+            </button>
+            <button type="button" data-result="login_failed" id="loginFailedBtn" class="result-action result-failed">
+              <span class="result-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>
+              <span><strong>要验证码 / 重复输密码 → 更换账号</strong><small>关闭验证页后务必回到这里，点此换号</small></span>
+            </button>
+          </div>
+          <div class="result-secondary-choices">
+            <p class="result-secondary-divider" aria-hidden="true"><span>其他少见弹窗</span></p>
+            <button type="button" data-login-unknown-error id="unknownErrorBtn" class="result-action result-action-unknown" aria-controls="unknownErrorRecovery" aria-expanded="false">
+              <span class="result-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></span>
+              <span class="result-unknown-copy"><strong>验证失败 / 发生未知错误</strong><small>先不要换号，查看视频处理</small></span>
+              <span class="result-unknown-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+            </button>
+          </div>
         </div>
         <div id="unknownErrorRecovery" class="unknown-error-recovery hidden">
           <div class="unknown-error-recovery-heading">
@@ -413,28 +441,6 @@
             <button type="button" id="unknownErrorGiveUpBtn" class="unknown-error-give-up" aria-haspopup="dialog"><strong>放弃重试，开启专享备用方案</strong><small>付费独享 Apple ID · 已购小火箭</small></button>
           </div>
           <button type="button" id="unknownErrorBackBtn" class="unknown-error-back">返回核对状态</button>
-        </div>
-        <div id="appleautoActions" class="appleauto-sub-actions hidden">
-          <button type="button" id="appleautoRestartBtn" class="appleauto-action appleauto-primary">
-            <span class="appleauto-btn-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-                <path d="M3 3v5h5"/>
-                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
-                <path d="M16 16h5v5"/>
-              </svg>
-            </span>
-            <span><strong>重新获取密码</strong><small>系统重置后用新密码再试</small></span>
-          </button>
-          <button type="button" id="appleautoSkipBtn" class="appleauto-action appleauto-secondary">
-            <span class="appleauto-btn-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m13 17 5-5-5-5"/>
-                <path d="m6 17 5-5-5-5"/>
-              </svg>
-            </span>
-            <span><strong>更换下一个账号</strong><small>跳过当前尝试其他账号</small></span>
-          </button>
         </div>
       </div>
 
@@ -607,7 +613,11 @@
     </section>
 
     <div id="copyToast" class="copy-toast hidden" role="status" aria-live="polite">
-      <svg class="copy-toast-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+      <span class="copy-toast-ring" aria-hidden="true"></span>
+      <span class="copy-toast-shimmer" aria-hidden="true"></span>
+      <span class="copy-toast-badge" aria-hidden="true">
+        <svg class="copy-toast-glyph" viewBox="0 0 24 24"><path pathLength="24" d="m5 12.5 4.2 4.2L19 7"/></svg>
+      </span>
       <strong id="copyToastText">复制成功</strong>
     </div>
 
@@ -824,29 +834,8 @@
     </div>
   </div>
 
-  <!-- 复用项目原有 Action Sheet 结构、样式、动效和焦点管理 -->
-  <div id="restartConfirmActionSheet" class="action-sheet-modal hidden" role="dialog" aria-modal="true" aria-labelledby="restartConfirmTitle" aria-describedby="restartConfirmDescription" inert>
-    <div class="action-sheet-backdrop"></div>
-    <div class="action-sheet-container">
-      <div class="action-sheet-card">
-        <div class="action-sheet-heading">
-          <svg class="action-sheet-heading-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-            <path d="M12 8v4l3 3" />
-            <circle cx="12" cy="12" r="10" />
-          </svg>
-          <h2 id="restartConfirmTitle" class="action-sheet-title">确定要重新生成密码吗？</h2>
-        </div>
-        <p id="restartConfirmDescription" class="action-sheet-desc">只有在 App Store 明确提示密码错误或需要验证码时才需点击。若只是输错，请再试一次当前密码。</p>
-        <div class="action-sheet-actions">
-          <button id="restartConfirmCancelBtn" type="button" class="action-sheet-btn action-sheet-btn-primary">再试一次当前密码</button>
-          <button id="restartConfirmSubmitBtn" type="button" class="action-sheet-btn action-sheet-btn-secondary">确认重置并获取新密码</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <script src="/assets/sound.js?v=20260824-17" defer></script>
-  <script src="/assets/app.js?v=20260920-49" defer></script>
+  <script src="/assets/sound.js?v=20260920-19" defer></script>
+  <script src="/assets/app.js?v=20260920-56" defer></script>
   <script>
     (function(d,t) {
       var BASE_URL="https://chatwoot.1yo.cc";

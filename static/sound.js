@@ -8,6 +8,7 @@
   let master = null;
   let enabled = true;
   let activeVoices = 0;
+  let holdVoices = [];
   let silentSwitchBridge = null;
   let silentSwitchBridgeState = "idle";
   const isTouchWebKit = /(?:iPhone|iPad|iPod)/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0 && /AppleWebKit/i.test(navigator.userAgent));
@@ -186,6 +187,13 @@
       { frequency: 840, endFrequency: 900, start: 0.065, duration: 0.12, type: "sine", gain: 0.2 },
     ],
     check: [{ frequency: 540, endFrequency: 700, duration: 0.13, type: "sine", gain: 0.22 }],
+    holdUnlock: [
+      { frequency: 130, endFrequency: 72, duration: 0.18, type: "sine", gain: 0.22 },
+      { frequency: 523.25, endFrequency: 530, start: 0.02, duration: 0.28, type: "sine", gain: 0.18 },
+      { frequency: 659.25, endFrequency: 668, start: 0.09, duration: 0.36, type: "sine", gain: 0.19 },
+      { frequency: 783.99, endFrequency: 792, start: 0.16, duration: 0.45, type: "triangle", gain: 0.18 },
+      { frequency: 1046.5, endFrequency: 1060, start: 0.24, duration: 0.72, type: "sine", gain: 0.22 },
+    ],
     open: [{ frequency: 440, endFrequency: 620, duration: 0.16, type: "triangle", gain: 0.2 }],
     error: [
       { frequency: 280, endFrequency: 245, duration: 0.11, type: "sine", gain: 0.22 },
@@ -206,11 +214,92 @@
     patterns[name].forEach(tone);
   }
 
+  // 停止正在播放的蓄力起音并平滑淡出，防止松手取消时产生爆音
+  function stopHoldTone() {
+    if (!holdVoices.length || !context) {
+      holdVoices = [];
+      return;
+    }
+    const voices = holdVoices;
+    holdVoices = [];
+    const now = context.currentTime;
+    voices.forEach(({ oscillator, envelope }) => {
+      try {
+        envelope.gain.cancelScheduledValues(now);
+        envelope.gain.setValueAtTime(Math.max(0.0001, envelope.gain.value || 0.0001), now);
+        envelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+        oscillator.stop(now + 0.05);
+      } catch (_) {
+        // 忽略已经结束的振荡器节点
+      }
+    });
+  }
+
+  // 播放匹配 3.5s 三段式蓄力的递增泛音（基频+五度微弱泛音），严格遵守静音开关与减动效设置
+  function startHoldTone(durationMs = 3500) {
+    stopHoldTone();
+    if (!enabled || reducedMotionQuery.matches) return;
+    const ctx = ensureContext();
+    if (!ctx || !master) return;
+    const launch = () => {
+      if (!enabled || holdVoices.length || ctx.state !== "running") return;
+      const now = ctx.currentTime;
+      const durationSec = Math.max(0.5, durationMs / 1000);
+      const midSec = durationSec * 0.45;
+      const critSec = durationSec * 0.8;
+
+      const oscBase = ctx.createOscillator();
+      const envBase = ctx.createGain();
+      oscBase.type = "sine";
+      oscBase.frequency.setValueAtTime(196, now);
+      oscBase.frequency.exponentialRampToValueAtTime(294, now + midSec);
+      oscBase.frequency.exponentialRampToValueAtTime(466, now + durationSec);
+      envBase.gain.setValueAtTime(0.0001, now);
+      envBase.gain.exponentialRampToValueAtTime(0.055, now + 0.12);
+      envBase.gain.linearRampToValueAtTime(0.088, now + midSec);
+      envBase.gain.linearRampToValueAtTime(0.135, now + durationSec);
+      oscBase.connect(envBase);
+      envBase.connect(master);
+
+      const oscHarm = ctx.createOscillator();
+      const envHarm = ctx.createGain();
+      oscHarm.type = "triangle";
+      oscHarm.frequency.setValueAtTime(294, now);
+      oscHarm.frequency.exponentialRampToValueAtTime(440, now + midSec);
+      oscHarm.frequency.exponentialRampToValueAtTime(698, now + durationSec);
+      envHarm.gain.setValueAtTime(0.0001, now);
+      envHarm.gain.linearRampToValueAtTime(0.025, now + midSec);
+      envHarm.gain.linearRampToValueAtTime(0.052, now + critSec);
+      envHarm.gain.linearRampToValueAtTime(0.07, now + durationSec);
+      oscHarm.connect(envHarm);
+      envHarm.connect(master);
+
+      const batch = [
+        { oscillator: oscBase, envelope: envBase },
+        { oscillator: oscHarm, envelope: envHarm },
+      ];
+      holdVoices = batch;
+      oscBase.start(now);
+      oscHarm.start(now);
+      oscBase.stop(now + durationSec + 0.15);
+      oscHarm.stop(now + durationSec + 0.15);
+      oscBase.onended = () => {
+        if (holdVoices === batch) holdVoices = [];
+      };
+    };
+    if (ctx.state === "running") {
+      launch();
+    } else {
+      ctx.resume().then(launch).catch(() => {});
+    }
+  }
+
   function handleSoundToggle() {
     enabled = !enabled;
     try { window.localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0"); } catch (_) {}
     syncToggle();
     if (!enabled) {
+      stopHoldTone();
       stopSilentSwitchBridge();
       if (context && context.state === "running") context.suspend().catch(() => {});
       return;
@@ -231,11 +320,16 @@
   }, { once: true });
 
   reducedMotionQuery.addEventListener?.("change", () => {
-    if (reducedMotionQuery.matches) stopSilentSwitchBridge();
+    if (reducedMotionQuery.matches) {
+      stopHoldTone();
+      stopSilentSwitchBridge();
+    }
     syncToggle();
   });
   window.RelaySound = {
     play,
+    startHoldTone,
+    stopHoldTone,
     unlock,
     toggle: handleSoundToggle,
     isEnabled: () => enabled,
