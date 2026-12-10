@@ -15,7 +15,8 @@ class CandidateAccount(BaseModel):
     features: tuple[str, ...] = ()
     upstream_updated_at: int | None = None
     relay_synced_at: int | None = None
-    # Internal authoritative upstream expiry used only to cap a source slice.
+    # 仅在内部使用的上游来源标识与权威过期时间，绝不暴露给前端 PublicAccount
+    source_alias: str | None = None
     source_valid_until: int | None = None
 
 
@@ -31,6 +32,7 @@ class InternalAccount(BaseModel):
     features: list[str] = Field(default_factory=list)
     upstream_updated_at: int | None = None
     relay_synced_at: int | None = None
+    source_alias: str | None = None
 
 
 class SourceSlice(BaseModel):
@@ -77,20 +79,6 @@ class FeedbackRequest(BaseModel):
         "login_success",
         "login_failed",
     ]
-
-
-class RestartAccountRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    account_id: str = Field(min_length=8, max_length=128)
-
-
-class RestartAccountResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    ok: bool
-    msg: str = ""
-    account: PublicAccount | None = None
 
 
 class PublicAccount(BaseModel):

@@ -44,7 +44,13 @@ class AccountAggregator:
         self._stopping = asyncio.Event()
         self._rebuild_lock = asyncio.Lock()
 
-    def _normalize(self, records: list[CandidateAccount], fetched_at: int) -> list[InternalAccount]:
+    def _normalize(
+        self,
+        records: list[CandidateAccount],
+        fetched_at: int,
+        *,
+        source_alias: str | None = None,
+    ) -> list[InternalAccount]:
         return [
             InternalAccount(
                 id=public_account_id(record.username, self.id_secret),
@@ -56,6 +62,7 @@ class AccountAggregator:
                 features=list(record.features),
                 upstream_updated_at=record.upstream_updated_at,
                 relay_synced_at=record.relay_synced_at,
+                source_alias=record.source_alias or source_alias,
             )
             for record in records
         ]
@@ -66,7 +73,7 @@ class AccountAggregator:
             if not records:
                 return False
             fetched_at = int(time.time())
-            accounts = self._normalize(records, fetched_at)
+            accounts = self._normalize(records, fetched_at, source_alias=adapter.alias)
             authoritative_expiries = [
                 record.source_valid_until
                 for record in records

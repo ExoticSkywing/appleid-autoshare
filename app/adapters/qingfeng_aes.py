@@ -357,9 +357,24 @@ def _unpack_dean_edwards(source: str) -> str:
     return payload
 
 
+def _node_text_without_unblock(node: Tag) -> str:
+    # 剥离页面上附带的手动解锁操作徽章（如“点击解锁”），防止污染状态文案匹配
+    ignored_ids = {id(child) for child in node.select(".manual-unblock")}
+    if not ignored_ids:
+        return node.get_text(" ", strip=True)
+    fragments: list[str] = []
+    for text_node in node.find_all(string=True):
+        if any(id(parent) in ignored_ids for parent in text_node.parents):
+            continue
+        cleaned = str(text_node).strip()
+        if cleaned:
+            fragments.append(cleaned)
+    return " ".join(fragments)
+
+
 def _normalized_node_value(node: Tag, data_attribute: str) -> str:
     data_value = node.get(data_attribute)
-    value = data_value if isinstance(data_value, str) else node.get_text(" ", strip=True)
+    value = data_value if isinstance(data_value, str) else _node_text_without_unblock(node)
     return re.sub(r"\s+", "", value).casefold()
 
 

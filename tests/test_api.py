@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+
+import httpx
 import pytest
+from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from httpx import ASGITransport, AsyncClient
 
+from app.adapters.ikuuu_source import IkuuuSourceAdapter
+from app.adapters.json_source import JsonSourceAdapter
+from app.adapters.qingfeng_aes import QingfengAesAdapter
 from app.api import create_app
 from app.models import InternalAccount
+from app.services.aggregator import AccountAggregator
 from app.services.store import RedisStore
 
 
@@ -262,3 +272,169 @@ async def test_session_rate_limit_returns_generic_429(redis_client, settings, mo
         assert first.status_code == 200
         assert second.status_code == 429
         assert second.json() == {"error": {"code": "rate_limited", "message": "请求过于频繁"}}
+
+
+def _encrypt_qingfeng_password(password: str, seed: str) -> str:
+    key = hashlib.sha256(seed.encode("ascii")).digest()
+    padder = padding.PKCS7(128).padder()
+    padded = padder.update(password.encode("utf-8")) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(key), modes.CBC(key[:16])).encryptor()
+    return base64.b64encode(encryptor.update(padded) + encryptor.finalize()).decode("ascii")
+
+
+@pytest.mark.asyncio
+async def test_real_adapters_reveal_order_zero_source_leak_and_restart_404(
+    redis_client, settings, monkeypatch
+) -> None:
+    now = 1_800_000_000
+    monkeypatch.setattr("app.api.time.time", lambda: now)
+    monkeypatch.setattr("app.services.aggregator.time.time", lambda: now)
+    monkeypatch.setattr("app.services.store.time.time", lambda: now)
+
+    configured = settings.with_overrides(
+        source_qingfeng_enabled=True,
+        source_qingfeng_url="https://feed.example.invalid/share/synthetic",
+        source_qingfeng_referer="https://portal.example.invalid/",
+        source_d_enabled=True,
+        source_d_url="https://api.example.invalid/private",
+        source_d_cookie="opaque-cookie",
+        source_d_referer="https://api.example.invalid/tutorial",
+        rate_ticket_ip_limit=20,
+        rate_ticket_session_limit=20,
+        rate_reveal_ip_limit=20,
+        rate_reveal_session_limit=20,
+    )
+    store = RedisStore(redis_client, configured)
+    seed = "0123456789abcdef0123456789abcdef"
+    qingfeng_html = f"""
+    <!doctype html><html><head><title>Shared</title></head><body>
+      <div class="card"><div class="card-body">
+        <p class="card-subtitle mb-2 text-muted">状态:
+          <span class="badge bg-green">正常</span>
+          <span class="badge bg-orange manual-unblock" hx-post="/share/unlock">点击解锁</span>
+        </p>
+        <p class="card-subtitle mb-2 text-muted">账号信息: 美区已解锁小火箭</p>
+        <span data-account-value>q-user@example.invalid</span>
+        <div class="password-row"><button data-clipboard-text="{_encrypt_qingfeng_password('pwd-qf', seed)}">复制</button></div>
+      </div></div>
+      <script>CryptoJS.SHA256("{seed}");</script>
+    </body></html>
+    """.encode()
+
+    qingfeng_adapter = QingfengAesAdapter(
+        alias="qingfeng",
+        url="https://feed.example.invalid/share/synthetic",
+        referer="https://portal.example.invalid/",
+        timeout_seconds=2,
+        max_response_bytes=100_000,
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, headers={"content-type": "text/html"}, content=qingfeng_html)
+        ),
+    )
+    source_a_adapter = JsonSourceAdapter(
+        alias="source_a",
+        url="https://primary.example.invalid/api",
+        timeout_seconds=2,
+        max_response_bytes=100_000,
+        unhealthy_markers=("已锁定",),
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                200,
+                json={
+                    "accounts": [
+                        {
+                            "username": "a-user@example.invalid",
+                            "password": "pwd-a",
+                            "region_display": "US",
+                            "status": True,
+                            "message": "正常",
+                            "last_check_success": 1,
+                        }
+                    ]
+                },
+            )
+        ),
+    )
+    ikuuu_adapter = IkuuuSourceAdapter(
+        alias="reserve_d",
+        url="https://api.example.invalid/private",
+        cookie="opaque-cookie",
+        referer="https://api.example.invalid/tutorial",
+        timeout_seconds=2,
+        max_response_bytes=100_000,
+        unhealthy_markers=(),
+        now=lambda: now,
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                200,
+                headers={"content-type": "application/json"},
+                json={
+                    "ret": 1,
+                    "data": {
+                        "ios_apple_id": "d-user@example.invalid",
+                        "ios_apple_id_password": "pwd-d",
+                        "expire_time": now + 600,
+                    },
+                },
+            )
+        ),
+    )
+
+    aggregator = AccountAggregator(store=store, adapters=[], id_secret=configured.id_hmac_secret)
+    # 故意先写入 ikuuu 与 source_a，最后写入 qingfeng，验证选号顺序与写入时间无关
+    assert await aggregator.poll_once(ikuuu_adapter) is True
+    assert await aggregator.poll_once(source_a_adapter) is True
+    assert await aggregator.poll_once(qingfeng_adapter) is True
+
+    app = create_app(settings=configured, redis_client=redis_client, start_pollers=False)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver") as client:
+        verify = await client.post(
+            "/api/v2/session/verify",
+            headers={"X-CSRF-Token": "1"},
+            json={"token": "explicit-local-token"},
+        )
+        assert verify.status_code == 204
+
+        revealed_usernames: list[str] = []
+        for _ in range(3):
+            ticket = (
+                await client.post("/api/v2/reveal-ticket", headers={"X-CSRF-Token": "1"})
+            ).json()["ticket"]
+            reveal = await client.post(
+                "/api/v2/accounts/reveal",
+                headers={"X-CSRF-Token": "1"},
+                json={"ticket": ticket, "intent": "target_app"},
+            )
+            assert reveal.status_code == 200
+            payload = reveal.json()
+            assert payload["exhausted"] is False
+            revealed_usernames.append(payload["accounts"][0]["username"])
+
+            serialized = reveal.text.lower()
+            for forbidden in ("source", "url", "status_text", "last_check", "raw", "appleauto", "qingfeng", "ikuuu"):
+                assert forbidden not in serialized
+            assert all(not feat.startswith("source_") for feat in payload["accounts"][0]["features"])
+
+        assert revealed_usernames == [
+            "q-user@example.invalid",
+            "a-user@example.invalid",
+            "d-user@example.invalid",
+        ]
+
+        # 确认第 4 次耗尽
+        ticket = (await client.post("/api/v2/reveal-ticket", headers={"X-CSRF-Token": "1"})).json()["ticket"]
+        exhausted_resp = await client.post(
+            "/api/v2/accounts/reveal",
+            headers={"X-CSRF-Token": "1"},
+            json={"ticket": ticket, "intent": "target_app"},
+        )
+        assert exhausted_resp.status_code == 200
+        assert exhausted_resp.json()["exhausted"] is True
+
+        # 确认 /api/v2/accounts/restart 已被下线移除（返回 404）
+        restart_resp = await client.post(
+            "/api/v2/accounts/restart",
+            headers={"X-CSRF-Token": "1"},
+            json={"account_id": "acc_000000000000"},
+        )
+        assert restart_resp.status_code == 404

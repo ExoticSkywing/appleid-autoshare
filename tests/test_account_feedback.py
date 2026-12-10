@@ -6,7 +6,13 @@ from app.models import InternalAccount
 from app.services.store import RedisStore
 
 
-def account(account_id: str, username: str, synced: int = 100, features: list[str] | None = None) -> InternalAccount:
+def account(
+    account_id: str,
+    username: str,
+    synced: int = 100,
+    features: list[str] | None = None,
+    source_alias: str | None = None,
+) -> InternalAccount:
     return InternalAccount(
         id=account_id,
         username=username,
@@ -15,6 +21,7 @@ def account(account_id: str, username: str, synced: int = 100, features: list[st
         status="active",
         last_synced_at=synced,
         features=features if features is not None else [],
+        source_alias=source_alias,
     )
 
 
@@ -66,21 +73,46 @@ async def test_all_intents_prefer_feature_declared_accounts_over_general(redis_c
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("intent", ["target_app", "other_app", "expert"])
-async def test_appleauto_is_selected_before_newer_ikuuu(redis_client, settings, intent) -> None:
+async def test_three_tier_priority_qingfeng_then_source_a_then_ikuuu(redis_client, settings, intent) -> None:
     store = RedisStore(redis_client, settings)
-    appleauto = account(
-        "acc_appleauto", "self-hosted@example.invalid", synced=100,
-        features=["source_appleauto", "shadowrocket_purchased"],
+    qingfeng = account(
+        "acc_qingfeng",
+        "qingfeng@example.invalid",
+        synced=50,
+        features=["shadowrocket_purchased", "source_qingfeng"],
+        source_alias="qingfeng",
+    )
+    source_a = account(
+        "acc_source_a",
+        "source-a@example.invalid",
+        synced=100,
+        features=[],
+        source_alias="source_a",
     )
     ikuuu = account(
-        "acc_ikuuu", "reserve@example.invalid", synced=200,
-        features=["source_ikuuu", "shadowrocket_purchased"],
+        "acc_ikuuu",
+        "reserve@example.invalid",
+        synced=200,
+        features=["shadowrocket_purchased", "source_ikuuu"],
+        source_alias="reserve_d",
     )
-    session = await store.create_session(f"appleauto-priority-{intent}", now=200)
-    selected = await store.select_account_for_session(
-        session, [ikuuu, appleauto], intent=intent, now=201,
+    session = await store.create_session(f"three-tier-priority-{intent}", now=200)
+    first = await store.select_account_for_session(
+        session, [ikuuu, source_a, qingfeng], intent=intent, now=201
     )
-    assert selected == appleauto
+    assert first == qingfeng
+    await store.mark_account_shown(session, first.id, password=first.password)
+
+    second = await store.select_account_for_session(
+        session, [ikuuu, source_a, qingfeng], intent=intent, now=202
+    )
+    assert second == source_a
+    await store.mark_account_shown(session, second.id, password=second.password)
+
+    third = await store.select_account_for_session(
+        session, [ikuuu, source_a, qingfeng], intent=intent, now=203
+    )
+    assert third == ikuuu
 
 
 @pytest.mark.asyncio

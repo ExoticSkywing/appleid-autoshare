@@ -4,7 +4,6 @@ import os
 from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlparse
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 class ConfigurationError(ValueError):
@@ -246,29 +245,9 @@ class Settings:
             raise ConfigurationError("APP_ENV must be production, development, or test")
         if not 1 <= self.source_a_interval_seconds <= 3600:
             raise ConfigurationError("SOURCE_A_POLL_SECONDS must be between 1 and 3600")
-        if not 1 <= self.source_b_interval_seconds <= 3600:
-            raise ConfigurationError("SOURCE_B_POLL_SECONDS must be between 1 and 3600")
         if self.source_a_interval_seconds <= self.upstream_timeout_seconds:
             raise ConfigurationError("SOURCE_A_POLL_SECONDS must exceed UPSTREAM_TIMEOUT_SECONDS")
-        if self.source_b_interval_seconds <= self.upstream_timeout_seconds:
-            raise ConfigurationError("SOURCE_B_POLL_SECONDS must exceed UPSTREAM_TIMEOUT_SECONDS")
-        if self.source_c_enabled:
-            if not 1 <= self.source_c_sample_count <= 5:
-                raise ConfigurationError("SOURCE_C_SAMPLE_COUNT must be between 1 and 5")
-            if not 0 <= self.source_c_sample_jitter_min_ms <= self.source_c_sample_jitter_max_ms <= 10_000:
-                raise ConfigurationError("source C sample jitter range is invalid")
-            if self.source_c_interval_seconds <= self.upstream_timeout_seconds * self.source_c_sample_count:
-                raise ConfigurationError("SOURCE_C_POLL_SECONDS must exceed the bounded network budget")
-            if self.source_c_freshness_seconds <= 0 or self.source_c_upstream_max_age_seconds <= 0:
-                raise ConfigurationError("source C freshness limits must be positive")
-            if self.source_c_slice_ttl_seconds <= self.source_c_freshness_seconds:
-                raise ConfigurationError("source C diagnostic TTL must exceed freshness")
-            if self.source_c_auth_failure_alert_threshold <= 0:
-                raise ConfigurationError("source C auth alert threshold must be positive")
-            try:
-                ZoneInfo(self.source_c_timezone)
-            except ZoneInfoNotFoundError as exc:
-                raise ConfigurationError("SOURCE_C_TIMEZONE is invalid") from exc
+        # source_b、source_c 与 source_appleauto 已逻辑下线，跳过其配置区间校验以兼容旧环境 .env
         if self.source_d_enabled:
             if self.source_d_interval_seconds <= self.upstream_timeout_seconds:
                 raise ConfigurationError("SOURCE_D_POLL_SECONDS must exceed UPSTREAM_TIMEOUT_SECONDS")
@@ -322,18 +301,13 @@ class Settings:
 
         if self.delivery_source_mode not in {
             "all",
-            "primary_only",
             "source_a_only",
-            "source_b_only",
-            "reserve_only",
             "source_d_only",
             "ikuuu_only",
             "qingfeng_only",
             "source_qingfeng_only",
         }:
             raise ConfigurationError("DELIVERY_SOURCE_MODE is invalid")
-        if self.delivery_source_mode == "reserve_only" and not self.source_c_enabled:
-            raise ConfigurationError("reserve_only requires SOURCE_C_ENABLED=true")
         if self.delivery_source_mode in {"source_d_only", "ikuuu_only"} and not self.source_d_enabled:
             raise ConfigurationError("source_d_only requires SOURCE_D_ENABLED=true")
         if (
@@ -341,13 +315,8 @@ class Settings:
             and not self.source_qingfeng_enabled
         ):
             raise ConfigurationError("qingfeng_only requires SOURCE_QINGFENG_ENABLED=true")
-        require_upstreams = self.start_pollers
-        _https_url("SOURCE_A_URL", self.source_a_url, require_upstreams)
-        _https_url("SOURCE_B_URL", self.source_b_url, require_upstreams)
-        _https_url("SOURCE_B_REFERER", self.source_b_referer, False)
-        _https_url("SOURCE_C_URL", self.source_c_url, self.source_c_enabled)
-        if self.source_c_enabled and not self.source_c_cookie:
-            raise ConfigurationError("SOURCE_C_COOKIE is required")
+        require_source_a = self.start_pollers and self.delivery_source_mode in {"all", "source_a_only"}
+        _https_url("SOURCE_A_URL", self.source_a_url, require_source_a)
         _https_url("SOURCE_D_URL", self.source_d_url, self.source_d_enabled)
         _https_url("SOURCE_D_REFERER", self.source_d_referer, self.source_d_enabled)
         if self.source_d_enabled:
@@ -363,9 +332,6 @@ class Settings:
             raise ConfigurationError("SOURCE_D_COOKIE is required")
         _https_url("SOURCE_QINGFENG_URL", self.source_qingfeng_url, self.source_qingfeng_enabled)
         _https_url("SOURCE_QINGFENG_REFERER", self.source_qingfeng_referer, self.source_qingfeng_enabled)
-        _https_url("SOURCE_APPLEAUTO_URL", self.source_appleauto_url, self.source_appleauto_enabled)
-        if self.source_appleauto_enabled and not self.source_appleauto_api_key.strip():
-            raise ConfigurationError("SOURCE_APPLEAUTO_API_KEY is required")
 
         if self.turnstile_test_mode:
             if production:

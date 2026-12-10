@@ -54,15 +54,16 @@ def test_public_id_is_stable_keyed_hmac_not_plain_username_hash() -> None:
 
 @pytest.mark.asyncio
 async def test_stale_source_is_excluded_and_pool_fails_closed(redis_client, settings) -> None:
-    store = RedisStore(redis_client, settings)
+    configured = settings.with_overrides(source_qingfeng_freshness_seconds=60)
+    store = RedisStore(redis_client, configured)
     await store.replace_source_slice("source_a", 100, [account("fresh@example.invalid", "synthetic-fresh", 100)])
-    await store.replace_source_slice("source_b", 39, [account("stale@example.invalid", "synthetic-stale", 39)])
+    await store.replace_source_slice("qingfeng", 39, [account("stale@example.invalid", "synthetic-stale", 39)])
 
-    pool = await store.build_fresh_pool(("source_a", "source_b"), now=100)
+    pool = await store.build_fresh_pool(("qingfeng", "source_a"), now=100)
     assert pool is not None
     assert [item.username for item in pool.accounts] == ["fresh@example.invalid"]
 
-    assert await store.build_fresh_pool(("source_a", "source_b"), now=161) is None
+    assert await store.build_fresh_pool(("qingfeng", "source_a"), now=161) is None
 
 
 @pytest.mark.asyncio

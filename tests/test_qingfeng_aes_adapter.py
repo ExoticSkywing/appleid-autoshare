@@ -293,3 +293,38 @@ def test_repr_and_logs_do_not_disclose_url_referer_or_credentials(caplog: pytest
     rendered = caplog.text
     assert "example.invalid" not in rendered
     assert secret not in rendered
+
+
+def test_card_with_manual_unblock_badge_is_parsed_as_healthy() -> None:
+    # 模拟线上清风页面状态栏附带“点击解锁”徽章的真实结构，同时验证异常状态仍会被拦截
+    healthy_with_unblock = f"""
+    <div class="card">
+      <div class="card-body">
+        <p class="card-subtitle mb-2 text-muted">状态:
+          <span class="badge bg-green text-green-fg">正常</span>
+          <span class="badge bg-orange manual-unblock text-orange-fg" hx-post="/share/unlock">点击解锁</span>
+        </p>
+        <p class="card-subtitle mb-2 text-muted">账号信息: 美区已解锁小火箭</p>
+        <div class="account-row"><span class="label">Apple ID</span><span data-account-value>unblock.ok@example.invalid</span></div>
+        <div class="password-row"><span class="label">密码</span><button data-clipboard-text="{encrypt('synthetic-unblock-ok')}">复制</button></div>
+      </div>
+    </div>
+    """
+    abnormal_with_unblock = f"""
+    <div class="card">
+      <div class="card-body">
+        <p class="card-subtitle mb-2 text-muted">状态:
+          <span class="badge bg-red">异常</span>
+          <span class="badge bg-orange manual-unblock text-orange-fg" hx-post="/share/unlock">点击解锁</span>
+        </p>
+        <p class="card-subtitle mb-2 text-muted">账号信息: 美区已解锁小火箭</p>
+        <div class="account-row"><span class="label">Apple ID</span><span data-account-value>unblock.bad@example.invalid</span></div>
+        <div class="password-row"><span class="label">密码</span><button data-clipboard-text="{encrypt('synthetic-unblock-bad')}">复制</button></div>
+      </div>
+    </div>
+    """
+    records = adapter().parse_response(html(healthy_with_unblock, abnormal_with_unblock))
+    assert [(item.username, item.password) for item in records] == [
+        ("unblock.ok@example.invalid", "synthetic-unblock-ok")
+    ]
+    assert records[0].features == ("shadowrocket_purchased", "source_qingfeng")

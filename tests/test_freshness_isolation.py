@@ -20,9 +20,10 @@ def account(username: str, password: str, synced: int) -> InternalAccount:
 
 @pytest.mark.asyncio
 async def test_refreshing_one_source_never_renews_another_source(redis_client, settings) -> None:
-    store = RedisStore(redis_client, settings)
+    configured = settings.with_overrides(source_qingfeng_freshness_seconds=60)
+    store = RedisStore(redis_client, configured)
     await store.replace_source_slice(
-        "source_b",
+        "qingfeng",
         100,
         [account("stale@example.invalid", "synthetic-stale", 100)],
     )
@@ -32,7 +33,7 @@ async def test_refreshing_one_source_never_renews_another_source(redis_client, s
         [account("fresh@example.invalid", "synthetic-fresh", 160)],
     )
 
-    pool = await store.build_fresh_pool(("source_a", "source_b"), now=160)
+    pool = await store.build_fresh_pool(("qingfeng", "source_a"), now=160)
 
     assert pool is not None
     assert [item.username for item in pool.accounts] == ["fresh@example.invalid"]

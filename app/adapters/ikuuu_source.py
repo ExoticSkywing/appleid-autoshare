@@ -85,7 +85,8 @@ class IkuuuSourceAdapter(BaseAdapter):
                 transport=self._transport,
             ) as client:
                 async with client.stream("GET", self._url, headers=self._headers) as response:
-                    if response.status_code in {401, 403}:
+                    # 401/403 及 3xx 登录跳转均表明上游会话 Cookie 已失效
+                    if response.status_code in {401, 403, 301, 302, 303, 307, 308}:
                         raise IkuuuSourceError("auth_expired")
                     if response.status_code != 200:
                         raise IkuuuSourceError("network_failed")

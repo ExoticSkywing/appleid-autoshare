@@ -51,14 +51,6 @@ class RedisStore:
         if not accounts:
             return False
         source_limits = {
-            "appleauto": (
-                self.settings.source_appleauto_freshness_seconds,
-                self.settings.source_appleauto_slice_ttl_seconds,
-            ),
-            "reserve_c": (
-                self.settings.source_c_freshness_seconds,
-                self.settings.source_c_slice_ttl_seconds,
-            ),
             "reserve_d": (
                 self.settings.source_d_freshness_seconds,
                 self.settings.source_d_slice_ttl_seconds,
@@ -112,17 +104,6 @@ class RedisStore:
         parsed = await self.get_source_slice(alias)
         if parsed is None or parsed.fetched_at > current or parsed.valid_until <= current:
             return None
-        if alias == "reserve_c":
-            accounts = [
-                account
-                for account in parsed.accounts
-                if account.upstream_updated_at is None
-                or 0 <= current - account.upstream_updated_at
-                <= self.settings.source_c_upstream_max_age_seconds
-            ]
-            if not accounts:
-                return None
-            parsed.accounts = accounts
         return parsed
 
     async def build_fresh_pool(
@@ -137,7 +118,11 @@ class RedisStore:
         for alias in aliases:
             source_slice = await self.get_fresh_source_slice(alias, now=current)
             if source_slice is not None:
-                all_accounts.extend(source_slice.accounts)
+                for account in source_slice.accounts:
+                    # 兼容旧版未持久化 source_alias 的缓存切片
+                    if account.source_alias is None:
+                        account = account.model_copy(update={"source_alias": source_slice.source_alias})
+                    all_accounts.append(account)
         if not all_accounts:
             return None
 
@@ -165,16 +150,11 @@ class RedisStore:
     async def get_fresh_pool(self, *, now: int | None = None) -> AggregatePool | None:
         aliases_by_mode = {
             "all": (
-                (("appleauto",) if self.settings.source_appleauto_enabled else ())
-                + ("source_a", "source_b")
-                + (("reserve_c",) if self.settings.source_c_enabled else ())
+                (("qingfeng",) if self.settings.source_qingfeng_enabled else ())
+                + ("source_a",)
                 + (("reserve_d",) if self.settings.source_d_enabled else ())
-                + (("qingfeng",) if self.settings.source_qingfeng_enabled else ())
             ),
-            "primary_only": ("source_a", "source_b"),
             "source_a_only": ("source_a",),
-            "source_b_only": ("source_b",),
-            "reserve_only": ("reserve_c",),
             "source_d_only": ("reserve_d",),
             "ikuuu_only": ("reserve_d",),
             "qingfeng_only": ("qingfeng",),
@@ -291,58 +271,36 @@ class RedisStore:
                 "login_failed": 4,
             }.get(quality, 1)
 
-            # --- 站长核心权威品质分级 (Source Tier) ---
-            # 0. 自营 AppleAuto：无上至尊级，自托管自动化解锁重置，最高绝对优先级
-            # 1. iKuuu：特权源，霸榜第二顺位
-            # 2. 清风：加密源，第三顺位
-            # 3. 通用第三方源：兜底
-            if "source_appleauto" in account.features:
+            # 仅保留三系严格优先级：qingfeng (0) > source_a (1) > reserve_d/ikuuu (2)
+            # 优先使用内部 source_alias，未设置时兼容单元测试构造的 features 标记
+            if account.source_alias == "qingfeng" or "source_qingfeng" in account.features:
                 source_tier = 0
-            elif "source_ikuuu" in account.features:
+            elif account.source_alias == "source_a":
                 source_tier = 1
-            elif "source_qingfeng" in account.features:
+            elif account.source_alias in {"reserve_d", "ikuuu"} or "source_ikuuu" in account.features:
                 source_tier = 2
             elif "shadowrocket_purchased" in account.features:
                 source_tier = 3
             else:
                 source_tier = 4
 
-            has_feature = "shadowrocket_purchased" in account.features
+            # 同源内部按用户意图与反馈质量排序，不再受跨源标签或旧版豁免逻辑干扰
             if intent == "target_app":
-                if source_tier == 0:
-                    # iKuuu 账号在小火箭通道内永远是最高优先级 intent_rank = 0
-                    intent_rank = 0
-                elif quality == "shadowrocket_available":
-                    intent_rank = 1
-                elif quality in {"login_success", None} and has_feature:
-                    intent_rank = 2
-                elif quality == "shadowrocket_missing" and has_feature:
-                    intent_rank = 3
-                elif quality == "login_failed" and has_feature:
-                    intent_rank = 4
-                elif quality in {"login_success", None}:
-                    intent_rank = 5
-                elif quality == "shadowrocket_missing":
-                    intent_rank = 6
-                else:
-                    intent_rank = 7
+                intent_rank = {
+                    "shadowrocket_available": 0,
+                    "login_success": 1,
+                    None: 2,
+                    "shadowrocket_missing": 3,
+                    "login_failed": 4,
+                }.get(quality, 2)
             else:
-                if source_tier == 0:
-                    intent_rank = 0
-                elif quality == "shadowrocket_available":
-                    intent_rank = 1
-                elif quality in {"login_success", None} and has_feature:
-                    intent_rank = 2
-                elif quality in {"login_success", "shadowrocket_missing"}:
-                    intent_rank = 3
-                elif quality is None:
-                    intent_rank = 4
-                elif has_feature:
-                    intent_rank = 5
-                elif quality == "shadowrocket_missing":
-                    intent_rank = 6
-                else:
-                    intent_rank = 7
+                intent_rank = {
+                    "shadowrocket_available": 0,
+                    "login_success": 1,
+                    "shadowrocket_missing": 2,
+                    None: 3,
+                    "login_failed": 4,
+                }.get(quality, 3)
             ranked.append((source_tier, intent_rank, rank, -account.last_synced_at, account.id, account))
         if not ranked:
             return None

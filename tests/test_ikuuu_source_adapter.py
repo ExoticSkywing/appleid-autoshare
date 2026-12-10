@@ -201,3 +201,17 @@ async def test_aggregator_logs_only_fixed_reason_and_does_not_renew_slice(
     assert "result=auth_expired" in caplog.text
     assert secret not in caplog.text
     assert "api.example.invalid" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+async def test_redirect_responses_are_classified_as_auth_expired(status: int) -> None:
+    # 3xx 登录跳转均应准确归类为 auth_expired，且绝不泄露 Cookie 或跳转地址
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, headers={"location": "/auth/login"})
+
+    with pytest.raises(IkuuuSourceError) as caught:
+        await adapter(handler).fetch_accounts()
+    assert caught.value.reason == "auth_expired"
+    assert "/auth/login" not in repr(caught.value)
+    assert COOKIE not in repr(caught.value)

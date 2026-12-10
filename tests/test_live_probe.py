@@ -7,42 +7,43 @@ import httpx
 import pytest
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "live_probe.py"
-FIXTURE = Path(__file__).parent / "fixtures" / "reserve_source" / "sample_one.html"
 
 
 @pytest.mark.asyncio
-async def test_live_probe_is_redacted_with_mock_transport(monkeypatch: pytest.MonkeyPatch) -> None:
-    spec = importlib.util.spec_from_file_location("live_probe", SCRIPT)
+async def test_live_probe_defaults_to_qingfeng_when_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = importlib.util.spec_from_file_location("live_probe_default", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    secret = "opaque-probe-secret"
-    monkeypatch.setenv("SOURCE_C_URL", "https://reserve.example.invalid/accounts")
-    monkeypatch.setenv("SOURCE_C_COOKIE", secret)
-    monkeypatch.setenv("SOURCE_C_SAMPLE_COUNT", "1")
-    monkeypatch.setenv("SOURCE_C_SAMPLE_JITTER_MIN_MS", "0")
-    monkeypatch.setenv("SOURCE_C_SAMPLE_JITTER_MAX_MS", "0")
-    monkeypatch.setenv("SOURCE_C_TIMEZONE", "UTC")
-    monkeypatch.setenv("SOURCE_C_UPSTREAM_MAX_AGE_SECONDS", "999999999")
+    monkeypatch.delenv("SOURCE_PROBE", raising=False)
+    monkeypatch.setenv("SOURCE_QINGFENG_URL", "https://feed.example.invalid/share/synthetic")
+    monkeypatch.setenv("SOURCE_QINGFENG_REFERER", "https://portal.example.invalid/")
 
-    original = module.AuthenticatedDomSourceAdapter
+    class FakeAdapter:
+        def __init__(self, **kwargs):
+            assert kwargs["alias"] == "qingfeng"
 
-    def mocked_adapter(**kwargs):
-        async def handler(request: httpx.Request) -> httpx.Response:
-            assert request.headers["cookie"] == secret
-            return httpx.Response(200, headers={"content-type": "text/html"}, content=FIXTURE.read_bytes())
+        async def fetch_accounts(self):
+            class Record:
+                username = "default@example.invalid"
+                password = "synthetic-default-password"
 
-        kwargs["transport"] = httpx.MockTransport(handler)
-        return original(**kwargs)
+            return [Record()]
 
-    monkeypatch.setattr(module, "AuthenticatedDomSourceAdapter", mocked_adapter)
+    monkeypatch.setattr(module, "QingfengAesAdapter", FakeAdapter)
     result = await module.probe()
-    rendered = str(result)
-    assert result["classification"] == "ok"
-    assert result["account_count"] == 1
-    assert secret not in rendered
-    assert "rotation.one@example.invalid" not in rendered
-    assert set(result) == {"classification", "account_count", "max_source_age_seconds"}
+    assert result == {"classification": "ok", "account_count": 1}
+
+
+@pytest.mark.asyncio
+async def test_unsupported_source_probe_raises_configuration_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = importlib.util.spec_from_file_location("live_probe_invalid", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("SOURCE_PROBE", "C")
+    with pytest.raises(RuntimeError, match="unsupported SOURCE_PROBE"):
+        await module.probe()
 
 
 @pytest.mark.asyncio
