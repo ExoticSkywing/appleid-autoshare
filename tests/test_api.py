@@ -469,3 +469,156 @@ async def test_register_guide_route_returns_html_with_security_headers(redis_cli
             asset_resp = await client.get(asset_path)
             assert asset_resp.status_code == 200
             assert asset_resp.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.asyncio
+async def test_public_origin_blocks_missing_origin_referer_and_legacy_preview_ip(redis_client, settings) -> None:
+    # 验证配置 PUBLIC_ORIGIN 后，缺省来源、第三方来源、畸形 Origin 与旧测试 IP 均严格返回 403
+    protected = settings.with_overrides(public_origin="https://share.example.invalid")
+    app = create_app(settings=protected, redis_client=redis_client, start_pollers=False)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver") as client:
+        # 1. 缺省 Origin 与 Referer 必须全部拦截 403（覆盖 /api/v2/* 核心读写路由）
+        assert (await client.get("/api/v2/config", headers={"X-Requested-With": "XMLHttpRequest"})).status_code == 403
+        assert (await client.get("/api/v2/challenge", headers={"X-Requested-With": "XMLHttpRequest"})).status_code == 403
+        assert (
+            await client.post(
+                "/api/v2/session/verify",
+                headers={"X-Requested-With": "XMLHttpRequest"},
+                json={"token": "explicit-local-token"},
+            )
+        ).status_code == 403
+
+        # 2. 旧硬编码预览 IP、Origin: null、带路径畸形 Origin 与跨站 Referer 均拒 403
+        bad_header_cases = [
+            {"X-Requested-With": "XMLHttpRequest", "Origin": "http://45.8.22.65:8501"},
+            {"X-Requested-With": "XMLHttpRequest", "Origin": "https://appleid.1yo.cc"},
+            {"X-Requested-With": "XMLHttpRequest", "Origin": "null"},
+            {"X-Requested-With": "XMLHttpRequest", "Origin": "https://share.example.invalid/evil"},
+            {"X-Requested-With": "XMLHttpRequest", "Referer": "https://evil.example.invalid/"},
+            {
+                "X-Requested-With": "XMLHttpRequest",
+                "Origin": "https://share.example.invalid",
+                "Referer": "https://evil.example.invalid/",
+            },
+        ]
+        for bad_headers in bad_header_cases:
+            assert (await client.get("/api/v2/challenge", headers=bad_headers)).status_code == 403
+            assert (
+                await client.post(
+                    "/api/v2/session/verify",
+                    headers=bad_headers,
+                    json={"token": "explicit-local-token"},
+                )
+            ).status_code == 403
+
+        # 3. 合法同源 Referer（无 Origin，模拟 fetch GET + referrerPolicy: same-origin）应正常返回 200
+        good_get_headers = {
+            "X-Requested-With": "fetch",
+            "Referer": "https://share.example.invalid/register-guide?step=1",
+            "Sec-Fetch-Site": "same-origin",
+        }
+        assert (await client.get("/api/v2/config", headers=good_get_headers)).status_code == 200
+        assert (await client.get("/api/v2/challenge", headers=good_get_headers)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_pow_full_flow_with_same_origin_and_cross_domain_pow_rejection(
+    redis_client, settings, monkeypatch
+) -> None:
+    # 验证同源 PoW 获取 -> 求解 -> 会话建立 -> 拿票领号端到端链路，以及跨域名 PoW 伪造拦截
+    import base64
+    import hashlib
+    import json
+
+    from app.services.pow import PowVerifier
+
+    now = 1_800_000_000
+    monkeypatch.setattr("app.api.time.time", lambda: now)
+
+    pow_settings = settings.with_overrides(
+        turnstile_test_mode=False,
+        verify_mode="pow",
+        pow_max_number=200,
+        public_origin="https://share.example.invalid",
+    )
+    store = RedisStore(redis_client, pow_settings)
+    await seed_pool(store, now)
+    app = create_app(settings=pow_settings, redis_client=redis_client, start_pollers=False)
+
+    same_origin_get = {
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": "https://share.example.invalid/",
+        "Sec-Fetch-Site": "same-origin",
+    }
+    same_origin_post = {
+        "X-Requested-With": "XMLHttpRequest",
+        "Origin": "https://share.example.invalid",
+        "Referer": "https://share.example.invalid/",
+        "Sec-Fetch-Site": "same-origin",
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver") as client:
+        # 1. 同源获取 PoW 挑战
+        challenge_resp = await client.get("/api/v2/challenge", headers=same_origin_get)
+        assert challenge_resp.status_code == 200
+        challenge = challenge_resp.json()
+        assert "&ctx=" in challenge["salt"]
+
+        # 2. 尝试用另一域名上下文签发的 PoW token 提交必须被拒 403
+        forged_challenge = PowVerifier(pow_settings).create_challenge(origin="https://mirror.example.invalid")
+        forged_num = next(
+            n
+            for n in range(forged_challenge["maxnumber"] + 1)
+            if hashlib.sha256(f"{forged_challenge['salt']}{n}".encode()).hexdigest() == forged_challenge["challenge"]
+        )
+        forged_b64 = base64.b64encode(
+            json.dumps(
+                {
+                    "algorithm": forged_challenge["algorithm"],
+                    "challenge": forged_challenge["challenge"],
+                    "number": forged_num,
+                    "salt": forged_challenge["salt"],
+                    "signature": forged_challenge["signature"],
+                }
+            ).encode()
+        ).decode()
+        forged_verify = await client.post(
+            "/api/v2/session/verify",
+            headers=same_origin_post,
+            json={"token": forged_b64},
+        )
+        assert forged_verify.status_code == 403
+
+        # 3. 求解同源挑战后完成验证 -> 取票 -> 领号
+        solved_num = next(
+            n
+            for n in range(challenge["maxnumber"] + 1)
+            if hashlib.sha256(f"{challenge['salt']}{n}".encode()).hexdigest() == challenge["challenge"]
+        )
+        valid_b64 = base64.b64encode(
+            json.dumps(
+                {
+                    "algorithm": challenge["algorithm"],
+                    "challenge": challenge["challenge"],
+                    "number": solved_num,
+                    "salt": challenge["salt"],
+                    "signature": challenge["signature"],
+                }
+            ).encode()
+        ).decode()
+        verify_resp = await client.post(
+            "/api/v2/session/verify",
+            headers=same_origin_post,
+            json={"token": valid_b64},
+        )
+        assert verify_resp.status_code == 204
+
+        ticket = (await client.post("/api/v2/reveal-ticket", headers=same_origin_post)).json()["ticket"]
+        reveal = await client.post(
+            "/api/v2/accounts/reveal",
+            headers=same_origin_post,
+            json={"ticket": ticket, "intent": "target_app"},
+        )
+        assert reveal.status_code == 200
+        assert reveal.json()["accounts"][0]["username"] == "person.one@example.invalid"

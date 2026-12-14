@@ -37,3 +37,29 @@ def turnstile_origin(settings: Settings) -> str:
         return ""
     parsed = urlparse(settings.turnstile_script_url)
     return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def normalize_origin(raw: str | None, *, allow_path: bool = True) -> str | None:
+    """规范化并校验 HTTP/HTTPS 来源（返回 scheme://host[:port]，不合规则返回 None）。"""
+    if not raw or not isinstance(raw, str):
+        return None
+    candidate = raw.strip()
+    if not candidate or candidate.lower() == "null":
+        return None
+    parsed = urlparse(candidate)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or parsed.username is not None or parsed.password is not None:
+        return None
+    if not allow_path and (parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+        return None
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    host_display = f"[{hostname}]" if ":" in hostname else hostname
+    if port is None or (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
+        return f"{scheme}://{host_display}"
+    return f"{scheme}://{host_display}:{port}"

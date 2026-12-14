@@ -30,7 +30,7 @@ from app.models import (
     TicketResponse,
     VerifyRequest,
 )
-from app.security import client_ip, turnstile_origin
+from app.security import client_ip, normalize_origin, turnstile_origin
 from app.services.aggregator import AccountAggregator
 from app.services.pow import PowVerifier
 from app.services.store import AsyncRedis, RedisStore
@@ -123,24 +123,48 @@ def _raise(status_code: int, code: str) -> None:
     raise HTTPException(status_code=status_code, detail=code)
 
 
-def _require_browser_request(request: Request, settings: Settings) -> None:
+def _require_browser_request(request: Request, settings: Settings) -> str | None:
     requested_with = request.headers.get("X-Requested-With")
     csrf_token = request.headers.get("X-CSRF-Token")
-    if requested_with != "XMLHttpRequest" and not csrf_token:
+    if requested_with not in {"XMLHttpRequest", "fetch"} and not csrf_token:
         _raise(403, "request_denied")
 
     fetch_site = request.headers.get("Sec-Fetch-Site", "").lower()
     if fetch_site == "cross-site":
         _raise(403, "request_denied")
 
-    origin = request.headers.get("Origin")
-    if settings.public_origin and origin:
-        # Allow configured public_origin, or preview ports on the same host IP
-        is_allowed = (origin == settings.public_origin) or (
-            origin.startswith("http://45.8.22.65:") or origin.startswith("https://appleid.1yo.cc")
-        )
-        if not is_allowed:
+    origin_raw = request.headers.get("Origin")
+    referer_raw = request.headers.get("Referer")
+
+    origin_norm: str | None = None
+    if origin_raw is not None:
+        # 严格校验 Origin 头格式合法性（拒绝 Origin: null 或携带路径）
+        origin_norm = normalize_origin(origin_raw, allow_path=False)
+        if origin_norm is None:
             _raise(403, "request_denied")
+
+    referer_norm: str | None = None
+    if referer_raw is not None:
+        referer_norm = normalize_origin(referer_raw, allow_path=True)
+        if referer_norm is None:
+            _raise(403, "request_denied")
+
+    # 同时携带 Origin 与 Referer 时，必须指向同一来源
+    if origin_norm and referer_norm and origin_norm != referer_norm:
+        _raise(403, "request_denied")
+
+    expected_origin = normalize_origin(settings.public_origin, allow_path=False) if settings.public_origin else None
+    if expected_origin:
+        # 生产及显式配置 PUBLIC_ORIGIN 时，彻底取消缺省放行，强制要求有效 Origin 或同源 Referer
+        if not origin_norm and not referer_norm:
+            _raise(403, "request_denied")
+        if origin_norm and origin_norm != expected_origin:
+            _raise(403, "request_denied")
+        if referer_norm and referer_norm != expected_origin:
+            _raise(403, "request_denied")
+        return expected_origin
+
+    return origin_norm or referer_norm or normalize_origin(str(request.url), allow_path=True)
 
 
 def _build_aggregator(settings: Settings, store: RedisStore) -> AccountAggregator:
@@ -310,7 +334,8 @@ def create_app(
         return {"status": "ready"}
 
     @app.get("/api/v2/config", include_in_schema=False)
-    async def browser_config() -> dict[str, Any]:
+    async def browser_config(request: Request) -> dict[str, Any]:
+        _require_browser_request(request, runtime_settings)
         return {
             "verify_mode": runtime_settings.verify_mode,
             "turnstile_site_key": runtime_settings.turnstile_site_key,
@@ -320,7 +345,7 @@ def create_app(
 
     @app.get("/api/v2/challenge", include_in_schema=False)
     async def generate_challenge(request: Request) -> dict[str, Any]:
-        _require_browser_request(request, runtime_settings)
+        bound_origin = _require_browser_request(request, runtime_settings)
         ip = client_ip(request, runtime_settings)
         try:
             allowed = await request.app.state.store.allow_rate(
@@ -331,11 +356,11 @@ def create_app(
         if not allowed:
             _raise(429, "rate_limited")
         pow_verifier: PowVerifier = request.app.state.pow
-        return pow_verifier.create_challenge()
+        return pow_verifier.create_challenge(origin=bound_origin)
 
     @app.post("/api/v2/session/verify", status_code=204, response_class=Response)
     async def verify_session(payload: VerifyRequest, request: Request, response: Response) -> Response:
-        _require_browser_request(request, runtime_settings)
+        bound_origin = _require_browser_request(request, runtime_settings)
         ip = client_ip(request, runtime_settings)
         try:
             allowed = await request.app.state.store.allow_rate(
@@ -354,7 +379,7 @@ def create_app(
             ):
                 pass
             else:
-                is_valid, _err = pow_verifier.verify_solution(payload.token)
+                is_valid, _err = pow_verifier.verify_solution(payload.token, origin=bound_origin)
                 if not is_valid:
                     _raise(403, "verification_failed")
         else:

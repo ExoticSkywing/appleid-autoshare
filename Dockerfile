@@ -10,6 +10,11 @@ WORKDIR /build
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --requirement requirements.txt
 
+# 在构建期使用零外部依赖词法压缩脚本清洗镜像内静态资产，保持宿主机源码可读
+COPY scripts/minify_assets.py ./scripts/minify_assets.py
+COPY static ./static
+RUN python scripts/minify_assets.py ./static
+
 FROM python:3.11-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -25,7 +30,7 @@ COPY --from=builder /opt/venv /opt/venv
 
 COPY --chown=app:app app ./app
 COPY --chown=app:app certs ./certs
-COPY --chown=app:app static ./static
+COPY --from=builder --chown=app:app /build/static ./static
 COPY --chown=app:app main.py ./main.py
 
 USER app
