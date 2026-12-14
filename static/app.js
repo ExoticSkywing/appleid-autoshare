@@ -33,6 +33,7 @@ const state = {
   verified: false,
   resultsVisible: false,
   unknownErrorStage: "",
+  holoPackOpened: false,
   turnstileLoading: false,
   turnstileReady: false,
 };
@@ -316,6 +317,7 @@ function saveSession() {
       loginSucceeded: state.loginSucceeded,
       resultsVisible: state.resultsVisible,
       unknownErrorStage: state.unknownErrorStage,
+      holoPackOpened: state.holoPackOpened,
     }));
   } catch (_) {
     // The current page remains fully usable when sessionStorage is unavailable.
@@ -352,6 +354,7 @@ function restoreSession() {
     state.loginSucceeded = Boolean(payload.loginSucceeded);
     state.resultsVisible = Boolean(payload.resultsVisible);
     state.unknownErrorStage = ["video", "fallback"].includes(payload.unknownErrorStage) ? payload.unknownErrorStage : "";
+    state.holoPackOpened = Boolean(payload.holoPackOpened);
     updateIntentUI();
     showAccount(state.account, { restored: true, feedbackLocked: state.feedbackLocked, resultsVisible: state.resultsVisible, unknownErrorStage: state.unknownErrorStage });
     if (state.pendingNoviceExitResult && state.mode === "novice") {
@@ -360,7 +363,7 @@ function restoreSession() {
     } else if (state.resultsVisible) {
       showResultChoices();
       if (state.unknownErrorStage === "fallback") {
-        window.setTimeout(showDedicatedAccountSheet, 0);
+        window.setTimeout(() => openBenefitModal(), 0);
       }
     }
     return true;
@@ -374,6 +377,8 @@ async function jsonRequest(path, options = {}) {
   const response = await fetch(path, {
     credentials: "same-origin",
     cache: "no-store",
+    // 在页面全局 Referrer-Policy: no-referrer 保护外链的同时，显式确保站内 API 请求携带同源 Referer
+    referrerPolicy: "same-origin",
     ...options,
     headers: { ...requestHeaders, ...(options.headers || {}) },
   });
@@ -703,35 +708,34 @@ function changeIntent() {
   announce("请重新选择要下载的应用。" );
 }
 
-function updateTradeoffStoreLink(url) {
+// 保持接口存在以兼容既有状态刷新，彻底解除基于外链 STORE_URL 的隐藏与禁用门控
+function updateTradeoffStoreLink() {
   const button = byId("updateTradeoffStoreButton");
-  const available = typeof url === "string" && url.length > 0;
-  button.disabled = !available;
-  button.setAttribute("aria-disabled", String(!available));
+  if (!button) return;
+  button.disabled = false;
+  button.setAttribute("aria-disabled", "false");
 }
 
-function setStoreLink(url, exhausted = false) {
+function setStoreLink(url) {
   state.purchaseLink = typeof url === "string" ? url : "";
-  updateTradeoffStoreLink(state.purchaseLink);
-  const link = byId("storeLink");
-  const resultBar = byId("resultStoreBar");
+  updateTradeoffStoreLink();
   const emptyLink = byId("emptyStoreLink");
-  if (!state.purchaseLink) {
-    link.removeAttribute("href");
-    resultBar.classList.add("hidden");
-    emptyLink.removeAttribute("href");
-    emptyLink.classList.add("hidden");
-    return;
+  if (emptyLink) emptyLink.classList.remove("hidden");
+  syncResultFunnelBar();
+}
+
+// 核对页保持极简：逻辑停用并永久隐藏核对页安抚条与底部方案横条
+function syncResultFunnelBar() {
+  const empathyBanner = byId("retryEmpathyBanner");
+  if (empathyBanner) {
+    empathyBanner.classList.add("hidden");
+    empathyBanner.textContent = "";
   }
-  link.href = state.purchaseLink;
-  emptyLink.href = state.purchaseLink;
-  emptyLink.classList.toggle("hidden", !exhausted);
-  resultBar.classList.add("hidden");
-  resultBar.classList.remove("is-attention-entry");
-  const strong = link.querySelector("strong");
-  const small = link.querySelector("small");
-  strong.textContent = "不想继续尝试换号流程？";
-  small.textContent = "购买专属小火箭账号，一次解决";
+  const storeBar = byId("resultStoreBar");
+  if (storeBar) {
+    storeBar.classList.add("hidden");
+    storeBar.classList.remove("is-escalated");
+  }
 }
 
 function renderResultCopyProgress() {
@@ -786,7 +790,7 @@ function showUnknownErrorFallback() {
   byId("unknownErrorVideo").pause();
   state.unknownErrorStage = "fallback";
   saveSession();
-  showDedicatedAccountSheet();
+  openBenefitModal();
 }
 
 function returnFromUnknownErrorRecovery() {
@@ -803,79 +807,87 @@ function showUnknownErrorSuccessPath() {
   state.unknownErrorStage = "";
   byId("unknownErrorVideo").pause();
   syncUnknownErrorRecovery();
-  // One success contract: reuse the existing success action.
+  // 复用统一的成功确认动作链路
   byId("resultActions").querySelector("[data-login-result=\"success\"]").click();
 }
 
-// Reuse the established bottom-sheet visuals without altering older sheet controllers.
-let dedicatedSheetCleanup = null;
-let dedicatedSheetClosing = false;
-function openDedicatedSheet(id, focusId) {
-  if (dedicatedSheetClosing || byId(id).classList.contains("is-open")) return;
-  dedicatedSheetCleanup?.();
-  dedicatedSheetClosing = false;
-  const sheet = byId(id);
-  sheet.classList.remove("hidden", "is-closing");
-  sheet.inert = false;
-  document.body.classList.add("is-action-sheet-open");
-  byId("workspace").inert = true;
-  document.querySelector(".skip-link").inert = true;
-  void sheet.offsetWidth;
-  sheet.classList.add("is-open");
-  byId(focusId).focus({ preventScroll: true });
+// 统一的“右下角客服气泡聚光指引态”：绝不写入剪贴板预设话术、绝不自动弹出聊天窗、绝不刷新页面
+const supportSpotlight = {
+  timer: 0,
+  outsideHandler: null,
+  observer: null,
+  chatwootBound: false,
+};
+
+function clearBubbleSpotlightHighlight() {
+  document
+    .querySelectorAll(".woot-widget-bubble")
+    .forEach((node) => node.classList.remove("is-bubble-spotlighted"));
 }
 
-function closeDedicatedSheet(id, afterClose) {
-  const sheet = byId(id);
-  if (!sheet.classList.contains("is-open") || dedicatedSheetClosing) return;
-  dedicatedSheetClosing = true;
-  sheet.classList.remove("is-open");
-  sheet.classList.add("is-closing");
-  const panel = sheet.querySelector(".action-sheet-container");
-  let timer;
-  const finish = () => {
-    dedicatedSheetCleanup?.();
-    dedicatedSheetClosing = false;
-    sheet.classList.add("hidden");
-    sheet.classList.remove("is-closing");
-    sheet.inert = true;
-    document.body.classList.remove("is-action-sheet-open");
-    byId("workspace").inert = false;
-    document.querySelector(".skip-link").inert = false;
-    afterClose?.();
-  };
-  const onEnd = (event) => {
-    if (event.target === panel && event.propertyName === "transform") finish();
-  };
-  dedicatedSheetCleanup = () => {
-    window.clearTimeout(timer);
-    panel.removeEventListener("transitionend", onEnd);
-    dedicatedSheetCleanup = null;
-  };
-  if (motionQuery.matches) {
-    finish();
-  } else {
-    panel.addEventListener("transitionend", onEnd);
-    const duration = Math.max(0, ...getComputedStyle(panel).transitionDuration.split(",").map((value) => parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000)));
-    timer = window.setTimeout(finish, duration + 100);
+function hideSupportBubbleSpotlight() {
+  const el = byId("supportBubbleSpotlight");
+  window.clearTimeout(supportSpotlight.timer);
+  supportSpotlight.timer = 0;
+  if (supportSpotlight.outsideHandler) {
+    document.removeEventListener("pointerdown", supportSpotlight.outsideHandler, true);
+    supportSpotlight.outsideHandler = null;
   }
+  if (supportSpotlight.observer) {
+    supportSpotlight.observer.disconnect();
+    supportSpotlight.observer = null;
+  }
+  clearBubbleSpotlightHighlight();
+  if (el) el.classList.add("hidden");
 }
 
-function showDedicatedAccountSheet() {
-  openDedicatedSheet("dedicatedAccountActionSheet", "dedicatedAccountSheetTitle");
+function isChatwootWindowOpen() {
+  return Boolean(document.querySelector("#cw-widget-holder:not(.woot--hide), .woot-widget-holder:not(.woot--hide)"));
 }
 
-function dismissDedicatedAccountSheet() {
-  closeDedicatedSheet("dedicatedAccountActionSheet", () => {
-    state.unknownErrorStage = "video";
-    saveSession();
-    byId("unknownErrorGiveUpBtn").focus({ preventScroll: true });
+function triggerSupportBubbleSpotlight() {
+  closeBenefitModal({ silent: true });
+  document.body.classList.remove("is-action-sheet-open", "is-benefit-modal-open");
+  hideSupportBubbleSpotlight();
+
+  if (isChatwootWindowOpen()) return;
+  const el = byId("supportBubbleSpotlight");
+  if (!el) return;
+
+  el.classList.remove("hidden");
+  document
+    .querySelectorAll(".woot-widget-bubble:not(.woot--close)")
+    .forEach((node) => node.classList.add("is-bubble-spotlighted"));
+
+  if (!supportSpotlight.chatwootBound) {
+    supportSpotlight.chatwootBound = true;
+    window.addEventListener("chatwoot:opened", hideSupportBubbleSpotlight);
+  }
+
+  // 监测 Chatwoot 容器变化，用户一旦点击开启客服窗口即刻隐藏浮标避免遮挡
+  if (typeof MutationObserver === "function") {
+    supportSpotlight.observer = new MutationObserver(() => {
+      if (isChatwootWindowOpen()) hideSupportBubbleSpotlight();
+    });
+    supportSpotlight.observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
+  }
+
+  // 延迟到当前点击冒泡结束后绑定外部点击自动收起
+  window.requestAnimationFrame(() => {
+    supportSpotlight.outsideHandler = (event) => {
+      if (el.contains(event.target)) return;
+      hideSupportBubbleSpotlight();
+    };
+    document.addEventListener("pointerdown", supportSpotlight.outsideHandler, true);
   });
-}
 
-function openDedicatedContactSheet() {
-  openDedicatedSheet("dedicatedContactActionSheet", "dedicatedContactSheetTitle");
-  announce("点击“好的”返回首页，再点右下角客服获取独享账号。" );
+  supportSpotlight.timer = window.setTimeout(hideSupportBubbleSpotlight, 10000);
+  announce("请点击右下角客服图标即可开启对话，了解并获取专属账号。");
 }
 
 function showResultActions(returned = false) {
@@ -904,9 +916,8 @@ function showResultActions(returned = false) {
   byId("targetAppCheck").classList.add("hidden");
   byId("resultActions").classList.remove("hidden");
   const storeBar = byId("resultStoreBar");
-  const revealStoreLink = Boolean(state.purchaseLink);
-  storeBar.classList.toggle("hidden", !revealStoreLink);
-  if (revealStoreLink) replayMotion(storeBar, "is-attention-entry");
+  syncResultFunnelBar();
+  if (storeBar) storeBar.classList.add("hidden");
   syncUnknownErrorRecovery();
   replayMotion(panel, "motion-panel-enter");
   replayTextMotion(panel);
@@ -1204,25 +1215,19 @@ function showExhausted(purchaseLink) {
   byId("feedbackPanel").classList.add("hidden");
   byId("credentialState").textContent = "没有更多共享凭证";
   byId("attemptCount").textContent = `已尝试 ${state.attempt} 组`;
-  if (state.intent === "target_app") {
-    byId("emptyTitle").textContent = "小火箭专属账号正在同步刷新中";
-    const desc = byId("emptyView").querySelector("p:not(.empty-label)");
-    if (desc) desc.textContent = "当前轮次小火箭特权账号正在更新同步。可选择底部获取小火箭专属账号，1秒快速解决。";
-    const storeBtnSpan = byId("emptyStoreLink")?.querySelector("span");
-    if (storeBtnSpan) storeBtnSpan.textContent = "获取小火箭专属账号（1秒解决）";
-  } else {
-    byId("emptyTitle").textContent = "共享账号已经试完";
-    const desc = byId("emptyView").querySelector("p:not(.empty-label)");
-    if (desc) desc.textContent = "这一轮没有找到能达成目标的账号。你可以重新开始，或直接购买专属账号。";
-    const storeBtnSpan = byId("emptyStoreLink")?.querySelector("span");
-    if (storeBtnSpan) storeBtnSpan.textContent = "购买专属账号";
+  byId("emptyTitle").textContent = "这一轮共享账号已经试完";
+  const desc = byId("emptyDesc") || byId("emptyView").querySelector("p:not(.empty-label)");
+  if (desc) {
+    desc.textContent = "免费共享号用的人多，暂时没有能直接登录的账号了。你可以重新再试一轮，或换用属于你自己的专属账号，一次搞定。";
   }
+  const storeBtnSpan = byId("emptyStoreLink")?.querySelector("span");
+  if (storeBtnSpan) storeBtnSpan.textContent = "了解属于自己的专属账号";
   setPhase("empty", "emptyView");
   replayMotion(byId("emptyView"), "motion-empty-enter");
   replayTextMotion(byId("emptyView"));
-  setStoreLink(purchaseLink, true);
+  setStoreLink(purchaseLink);
   hideRecovery();
-  announce(purchaseLink ? "共享账号已试完，可以购买专属账号。" : "共享账号已试完，请稍后再试。" );
+  announce("这一轮共享账号已经试完，可重新再试或换用专属账号。");
 }
 
 async function revealOne({ replacement = false } = {}) {
@@ -1330,6 +1335,22 @@ function showNoviceExitGate(result, options = {}) {
     ? "退出后再登录下一组账号，避免两个共享账号在 App Store 中混用。"
     : "退出当前共享账号后，你就可以重新登录自己的 App Store 账号。";
   byId("downloadWindowNote").classList.toggle("hidden", isReplacement);
+  // 没看到小火箭的退号重抽路径动态切换为临门一脚催化文案，正常下完退出路径保持温和更新提醒
+  const tradeoffCard = byId("updateTradeoffCard");
+  if (tradeoffCard) tradeoffCard.classList.toggle("is-catalyst", isReplacement);
+  const tradeoffTitle = byId("updateTradeoffTitle");
+  const tradeoffDesc = byId("updateTradeoffDesc");
+  const tradeoffBtnBadge = byId("updateTradeoffBtnBadge");
+  const tradeoffBtnTitle = byId("updateTradeoffBtnTitle");
+  if (tradeoffTitle) tradeoffTitle.textContent = isReplacement ? "换用专属账号" : "更新提醒";
+  if (tradeoffDesc) {
+    tradeoffDesc.textContent = isReplacement
+      ? "不想退了又换、反复碰运气？直接换用属于你自己的专属账号，一次装好长久能用。"
+      : "当前共享方式后续无法直接更新软件，长期稳定使用建议换用自己的专属账号。";
+  }
+  if (tradeoffBtnBadge) tradeoffBtnBadge.textContent = isReplacement ? "一步到位" : "长期使用";
+  if (tradeoffBtnTitle) tradeoffBtnTitle.textContent = "了解专属账号";
+  byId("exitRegisterGuideLink")?.classList.toggle("hidden", !isReplacement);
   byId("finishAfterSignOutButton").classList.toggle("hidden", isReplacement);
   byId("replaceAfterSignOutButton").classList.toggle("hidden", !isReplacement);
   byId("targetAppCheck").classList.add("hidden");
@@ -1396,7 +1417,6 @@ function showVerify(hint = "完成下方验证，账号只会在本次会话中�
   byId("attemptCount").textContent = "本次第 1 组";
   byId("feedbackPanel").classList.add("hidden");
   byId("resultStoreBar").classList.add("hidden");
-  byId("emptyStoreLink").classList.add("hidden");
   setPhase("verify", "verifyView");
 }
 
@@ -1778,32 +1798,34 @@ document.querySelectorAll("[data-intent]").forEach((button) => {
   button.addEventListener("click", () => selectIntent(button.dataset.intent));
 });
 byId("intentSummary").addEventListener("click", changeIntent);
-function openBenefitModal({ fromDedicated = false } = {}) {
+function openBenefitModal() {
   const modal = byId("benefitModal");
   if (!modal) return;
-  state.dedicatedCompareReturn = fromDedicated;
-  const link = byId("benefitModalShopLink");
-  if (link) {
-    const url = state.purchaseLink || byId("storeLink")?.getAttribute("href") || "#";
-    link.setAttribute("href", url);
-    link.classList.toggle("hidden", !fromDedicated && (!url || url === "#"));
-    link.querySelector("span").textContent = fromDedicated ? "获取独享账号" : "前往获取小火箭专属账号";
-  }
+  hideSupportBubbleSpotlight();
   modal.classList.remove("hidden");
   document.body.classList.add("is-benefit-modal-open");
+  window.HoloPackModal?.open({ alreadyOpened: Boolean(state.holoPackOpened) });
   byId("benefitModalClose")?.focus({ preventScroll: true });
 }
 
-function closeBenefitModal() {
+function closeBenefitModal({ silent = false } = {}) {
   const modal = byId("benefitModal");
   if (!modal || modal.classList.contains("hidden")) return;
+  window.HoloPackModal?.pause();
   modal.classList.add("hidden");
   document.body.classList.remove("is-benefit-modal-open");
-  if (state.dedicatedCompareReturn) {
-    state.dedicatedCompareReturn = false;
-    window.setTimeout(showDedicatedAccountSheet, 0);
+  if (!silent && state.unknownErrorStage === "fallback") {
+    state.unknownErrorStage = "video";
+    saveSession();
+    byId("unknownErrorGiveUpBtn")?.focus({ preventScroll: true });
   }
 }
+
+window.addEventListener("holopack:opened", () => {
+  state.holoPackOpened = true;
+  saveSession();
+  announce("专属卡包已拆开，包含专属账号、正版软件与连网直通；可点卡片放大查看，或点下方按钮联系右下角客服。");
+});
 
 function closeGuideLightbox() {
   const lightbox = byId("guideLightbox");
@@ -1834,33 +1856,26 @@ byId("guideLightboxClose").addEventListener("click", closeGuideLightbox);
 byId("guideLightbox").addEventListener("click", (event) => {
   if (event.target === byId("guideLightbox")) closeGuideLightbox();
 });
-byId("dedicatedAccountCompareBtn")?.addEventListener("click", () => {
-  playSound("open");
-  closeDedicatedSheet("dedicatedAccountActionSheet", () => openBenefitModal({ fromDedicated: true }));
-});
-byId("dedicatedAccountGetBtn")?.addEventListener("click", () => {
-  playSound("open");
-  closeDedicatedSheet("dedicatedAccountActionSheet", openDedicatedContactSheet);
-});
-byId("dedicatedAccountActionSheet")?.querySelector(".action-sheet-backdrop")?.addEventListener("click", dismissDedicatedAccountSheet);
-byId("dedicatedAccountCloseBtn")?.addEventListener("click", dismissDedicatedAccountSheet);
-byId("dedicatedContactConfirmBtn")?.addEventListener("click", () => {
+byId("benefitModalShopLink")?.addEventListener("click", () => {
   playSound("check");
-  closeDedicatedSheet("dedicatedContactActionSheet", returnHome);
-});
-const returnToDedicatedAccount = () => closeDedicatedSheet("dedicatedContactActionSheet", showDedicatedAccountSheet);
-byId("dedicatedContactActionSheet")?.querySelector(".action-sheet-backdrop")?.addEventListener("click", returnToDedicatedAccount);
-byId("dedicatedContactCloseBtn")?.addEventListener("click", returnToDedicatedAccount);
-byId("benefitModalShopLink")?.addEventListener("click", (event) => {
-  if (!state.dedicatedCompareReturn) return;
-  event.preventDefault();
-  state.dedicatedCompareReturn = false;
-  closeBenefitModal();
-  openDedicatedContactSheet();
+  triggerSupportBubbleSpotlight();
 });
 
-byId("benefitModalClose")?.addEventListener("click", closeBenefitModal);
-byId("benefitModal")?.querySelector(".benefit-dialog-backdrop")?.addEventListener("click", closeBenefitModal);
+byId("storeLink")?.addEventListener("click", () => {
+  playSound("open");
+  openBenefitModal();
+});
+byId("emptyStoreLink")?.addEventListener("click", () => {
+  playSound("open");
+  openBenefitModal();
+});
+byId("supportSpotlightClose")?.addEventListener("click", () => {
+  playSound("press");
+  hideSupportBubbleSpotlight();
+});
+
+byId("benefitModalClose")?.addEventListener("click", () => closeBenefitModal());
+byId("benefitModal")?.querySelector(".benefit-dialog-backdrop")?.addEventListener("click", () => closeBenefitModal());
 document.querySelectorAll(".store-benefit-pill").forEach((button) => {
   button.addEventListener("click", (event) => {
     event.preventDefault();
@@ -1869,14 +1884,13 @@ document.querySelectorAll(".store-benefit-pill").forEach((button) => {
   });
 });
 document.addEventListener("keydown", (event) => {
-  const dedicatedSheet = [byId("dedicatedAccountActionSheet"), byId("dedicatedContactActionSheet")].find((sheet) => sheet.classList.contains("is-open"));
-  const dedicatedCompare = state.dedicatedCompareReturn && !byId("benefitModal").classList.contains("hidden");
-  if (event.key === "Tab" && (dedicatedSheet || dedicatedCompare)) {
-    const surface = dedicatedSheet || byId("benefitModal");
-    const focusable = [...surface.querySelectorAll('button:not(:disabled), a[href], video[controls]')].filter((el) => el.getClientRects().length);
+  const modal = byId("benefitModal");
+  const modalOpen = modal && !modal.classList.contains("hidden");
+  if (event.key === "Tab" && modalOpen) {
+    const focusable = [...modal.querySelectorAll('button:not(:disabled), a[href], video[controls]')].filter((el) => el.getClientRects().length);
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (!surface.contains(document.activeElement) || document.activeElement.tabIndex < 0) {
+    if (!modal.contains(document.activeElement) || document.activeElement.tabIndex < 0) {
       event.preventDefault();
       (event.shiftKey ? last : first)?.focus();
     } else if (event.shiftKey && document.activeElement === first) {
@@ -1888,14 +1902,12 @@ document.addEventListener("keydown", (event) => {
     }
   }
   if (event.key === "Escape") {
-    if (dedicatedSheet) {
-      event.preventDefault();
-      if (dedicatedSheet.id === "dedicatedContactActionSheet") returnToDedicatedAccount();
-      else dismissDedicatedAccountSheet();
+    if (modalOpen) {
+      closeBenefitModal();
       return;
     }
-    if (!byId("benefitModal")?.classList.contains("hidden")) {
-      closeBenefitModal();
+    if (!byId("supportBubbleSpotlight")?.classList.contains("hidden")) {
+      hideSupportBubbleSpotlight();
       return;
     }
     if (!byId("guideLightbox").classList.contains("hidden")) closeGuideLightbox();
@@ -2617,12 +2629,7 @@ byId("needAccountButton").addEventListener("click", () => {
 });
 byId("updateTradeoffStoreButton").addEventListener("click", () => {
   playSound("open");
-  if (!state.purchaseLink) {
-    announce("专属账号入口暂不可用。" );
-    return;
-  }
-  window.open(state.purchaseLink, "_blank", "noopener,noreferrer");
-  announce("正在打开专属账号店铺。" );
+  openBenefitModal();
 });
 
 byId("signOutGuideLink").addEventListener("click", () => {

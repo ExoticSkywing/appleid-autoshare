@@ -10,31 +10,43 @@ body.is-action-sheet-open .cw-bubble-tooltip {
   visibility: hidden !important;
   pointer-events: none !important;
 }
-body:has(#dedicatedContactActionSheet.is-open) #cw-widget-holder,
-body:has(#dedicatedContactActionSheet.is-open) #cw-bubble-holder,
-body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble,
-body:has(#dedicatedContactActionSheet.is-open) .woot-widget-holder,
-body:has(#dedicatedContactActionSheet.is-open) .woot--bubble-holder,
-body:has(#dedicatedContactActionSheet.is-open) .cw-bubble-tooltip {
+body.is-benefit-modal-open { overflow: hidden; }
+body.is-benefit-modal-open #cw-widget-holder,
+body.is-benefit-modal-open #cw-bubble-holder,
+body.is-benefit-modal-open .woot-widget-bubble,
+body.is-benefit-modal-open .woot-widget-holder,
+body.is-benefit-modal-open .woot--bubble-holder,
+body.is-benefit-modal-open .cw-bubble-tooltip,
+body:has(#benefitModal:not(.hidden)) #cw-widget-holder,
+body:has(#benefitModal:not(.hidden)) #cw-bubble-holder,
+body:has(#benefitModal:not(.hidden)) .woot-widget-bubble,
+body:has(#benefitModal:not(.hidden)) .woot-widget-holder,
+body:has(#benefitModal:not(.hidden)) .woot--bubble-holder,
+body:has(#benefitModal:not(.hidden)) .cw-bubble-tooltip {
   visibility: hidden !important;
   pointer-events: none !important;
 }
-body:has(#dedicatedContactActionSheet.is-open) #cw-widget-holder,
-body:has(#dedicatedContactActionSheet.is-open) #cw-bubble-holder,
-body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
-  bottom: calc(90px + env(safe-area-inset-bottom, 0px)) !important;
+
+/* 右下角气泡聚光高亮态：仅作用于可见按钮本体并采用 box-shadow，严禁给外层容器加 filter/transform 以免破坏 fixed 包含块 */
+body .woot-widget-bubble:not(.woot--close).is-bubble-spotlighted {
+  animation: cw-bubble-spotlight 1.3s ease-in-out infinite !important;
+}
+@keyframes cw-bubble-spotlight {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(74,222,128,.35), 0 0 18px rgba(74,222,128,.65) !important; }
+  50% { box-shadow: 0 0 0 8px rgba(74,222,128,.5), 0 0 28px rgba(74,222,128,.95) !important; }
 }
 
 @media (max-width: 720px) {
-  /* 移动端温和缩小客服球并贴边，降低对底部安全提示与次级按钮右侧内容的压盖风险 */
-  #cw-widget-holder,
-  #cw-bubble-holder,
-  .woot-widget-bubble,
-  .woot--bubble-holder {
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
-    right: 10px !important;
-    transform: scale(0.84);
-    transform-origin: bottom right;
+  /* 移动端仅缩小并定位可见气泡按钮本体，绝不给外层 #cw-bubble-holder / .woot--bubble-holder 加 transform，防止破坏视口 fixed 定位与隐藏态关闭按钮撑爆高度 */
+  body .woot-widget-bubble:not(.woot--close):not(.woot--hide) {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    right: 12px !important;
+    width: 34px !important;
+    height: 34px !important;
+  }
+  body .woot-widget-bubble:not(.woot--close):not(.woot--hide) svg {
+    width: 17px !important;
+    height: 17px !important;
   }
 }
 
@@ -1919,10 +1931,50 @@ body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
     isolation: isolate;
   }
   .result-store-link-container .result-store-link,
-  .update-tradeoff-container .update-tradeoff-store,
+  .update-tradeoff-container .update-tradeoff-store {
+    width: 100% !important;
+    padding-right: 132px !important;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+  }
   .empty-store-container .empty-store-link {
     width: 100% !important;
-    padding-right: 142px !important;
+    padding-inline: 16px !important;
+    cursor: pointer;
+    font: inherit;
+  }
+  .empty-actions {
+    display: grid;
+    gap: 10px;
+    width: 100%;
+  }
+  .empty-register-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 46px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(148,163,184,.22);
+    color: #e2e8f0;
+    background: rgba(255,255,255,.04);
+    font-size: .78rem;
+    font-weight: 600;
+    text-decoration: none;
+    text-align: center;
+    transition: background .18s ease, border-color .18s ease;
+  }
+  .empty-register-link:hover {
+    border-color: rgba(251,191,36,.42);
+    background: rgba(245,158,11,.08);
+    color: #fef3c7;
+  }
+  .empty-restart-action {
+    border-color: rgba(255,255,255,.08);
+    color: var(--neutral-400);
+    background: transparent;
+    font-size: .76rem;
   }
   .store-link > svg,
   .result-store-link .store-arrow-icon,
@@ -2282,8 +2334,8 @@ body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
     animation: benefit-dialog-in 260ms cubic-bezier(.22,1,.36,1) both;
   }
   @keyframes benefit-dialog-in {
-    0% { opacity: 0; transform: scale(.95) translateY(12px); }
-    100% { opacity: 1; transform: scale(1) translateY(0); }
+    0% { opacity: 0; }
+    100% { opacity: 1; }
   }
   .benefit-dialog-header {
     position: relative;
@@ -2314,56 +2366,32 @@ body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
     font-size: .72rem;
     line-height: 1.45;
   }
-  .benefit-overview-card {
-    margin-top: 10px;
-    margin-bottom: 4px;
-    padding: 8px 10px;
-    border: 1px solid rgba(245,158,11,.24);
-    border-radius: 8px;
-    background: linear-gradient(145deg, rgba(38,30,16,.65) 0%, rgba(20,22,28,.8) 100%);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+  /* 中部可滚动区：确保 390px 等矮屏手机上主行动按钮永远贴底可见 */
+  .benefit-dialog-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    gap: 10px;
+    padding: 12px 2px 8px;
   }
-  .benefit-overview-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-bottom: 2px;
-    color: #fbbf24;
-    font-size: .62rem;
-    font-weight: 750;
+  .benefit-register-nudge {
+    display: block;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px dashed rgba(148,163,184,.28);
+    color: #cbd5e1;
+    background: rgba(255,255,255,.025);
+    font-size: .7rem;
+    line-height: 1.5;
+    text-decoration: none;
+    transition: border-color .18s ease, color .18s ease, background .18s ease;
   }
-  .benefit-overview-badge svg {
-    width: 11px;
-    height: 11px;
-    stroke: currentColor;
-    stroke-width: 2.2;
-    fill: none;
-  }
-  .benefit-overview-lead {
-    margin: 0 0 3px;
-    color: #d1d5db;
-    font-size: .68rem;
-    font-weight: 450;
-    line-height: 1.45;
-    text-wrap: pretty;
-  }
-  .benefit-overview-lead strong:first-of-type {
-    color: #fbbf24;
-    font-weight: 700;
-  }
-  .benefit-overview-lead strong:last-of-type {
-    color: #f87171;
-    font-weight: 600;
-  }
-  .benefit-overview-note {
-    margin: 0;
-    color: #9ca3af;
-    font-size: .62rem;
-    line-height: 1.4;
-  }
-  .benefit-overview-note .note-prefix {
-    color: #fbbf24;
-    font-weight: 700;
+  .benefit-register-nudge:hover {
+    border-color: rgba(251,191,36,.48);
+    color: #fef3c7;
+    background: rgba(245,158,11,.08);
   }
   .benefit-modal-close {
     position: absolute;
@@ -2391,97 +2419,6 @@ body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
     stroke: currentColor;
     stroke-width: 2;
   }
-  .benefit-table-container {
-    overflow-y: auto;
-    overflow-x: hidden;
-    margin: 12px 0;
-    border-radius: 12px;
-    border: 1px solid rgba(255,255,255,.08);
-    background: rgba(0,0,0,.25);
-  }
-  .benefit-comparison-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: .72rem;
-    table-layout: fixed;
-  }
-  .benefit-comparison-table th,
-  .benefit-comparison-table td {
-    padding: 12px 10px;
-    text-align: left;
-    vertical-align: middle;
-    border-bottom: 1px solid rgba(255,255,255,.07);
-    word-break: break-word;
-  }
-  .benefit-comparison-table tr:last-child th,
-  .benefit-comparison-table tr:last-child td {
-    border-bottom: 0;
-  }
-  .th-feature {
-    width: 22%;
-    color: var(--neutral-400);
-    background: rgba(255,255,255,.03);
-    font-weight: 700;
-  }
-  .th-exclusive {
-    width: 40%;
-    background: rgba(245,158,11,.08);
-    color: #fef08a;
-  }
-  .th-exclusive-head {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .benefit-crown {
-    color: #fbbf24;
-    font-size: .75rem;
-  }
-  .th-exclusive-head strong {
-    font-size: .74rem;
-    font-weight: 800;
-  }
-  .th-shared {
-    width: 38%;
-    color: var(--neutral-400);
-    background: rgba(255,255,255,.02);
-  }
-  .th-shared-head strong {
-    font-size: .74rem;
-    font-weight: 600;
-  }
-  .td-feature {
-    color: var(--neutral-200);
-    font-size: .74rem;
-    font-weight: 700;
-    background: rgba(255,255,255,.015);
-  }
-  .td-exclusive {
-    background: rgba(245,158,11,.04);
-  }
-  .benefit-state-badge {
-    display: inline-block;
-    padding: 4px 8px;
-    border-radius: 6px;
-    font-size: .7rem;
-    font-weight: 700;
-    line-height: 1.4;
-  }
-  .benefit-state-badge.is-exclusive {
-    color: #fef08a;
-    background: rgba(245,158,11,.18);
-    border: 1px solid rgba(245,158,11,.32);
-  }
-  .benefit-state-badge.is-shared {
-    color: var(--neutral-400);
-    background: rgba(255,255,255,.06);
-    border: 1px solid rgba(255,255,255,.08);
-  }
-  .benefit-state-badge.is-shared-alert {
-    color: #fca5a5;
-    background: rgba(239,68,68,.14);
-    border: 1px solid rgba(239,68,68,.24);
-  }
   .benefit-dialog-footer {
     display: flex;
     justify-content: flex-end;
@@ -2493,15 +2430,168 @@ body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
     justify-content: center;
     gap: 6px;
     width: 100%;
-    padding: 10px 14px;
+    min-height: 46px;
+    padding: 11px 14px;
+    border: 0;
     border-radius: 12px;
-    color: #000;
-    background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
-    box-shadow: 0 4px 12px rgba(245,158,11,.3);
-    font-size: .78rem;
-    font-weight: 750;
+    color: #090a0b;
+    background: linear-gradient(135deg, #4ade80 0%, #22c55e 100%);
+    box-shadow: 0 6px 18px rgba(34,197,94,.28);
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 780;
     text-decoration: none;
-    transition: transform 150ms ease;
+    cursor: pointer;
+    transition: transform 150ms ease, filter 150ms ease;
+  }
+  .benefit-modal-shop-btn:hover { filter: brightness(1.06); }
+  .benefit-modal-shop-btn:active { transform: scale(.98); }
+
+  /* 右下角客服气泡聚光指引浮标：z-index 低于聊天框，绝不阻挡操作 */
+  .support-spotlight {
+    position: fixed;
+    z-index: 95;
+    right: 14px;
+    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    width: max-content;
+    max-width: min(calc(100vw - 28px), 320px);
+    padding: 11px 32px 11px 13px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(74,222,128,.85);
+    background: linear-gradient(145deg, rgba(10,36,28,.96), rgba(13,20,24,.97));
+    box-shadow: 0 16px 36px rgba(0,0,0,.62), 0 0 22px rgba(34,197,94,.28);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    animation: spotlight-in 280ms cubic-bezier(.22,1,.36,1) both, spotlight-breathe 2.2s ease-in-out infinite;
+  }
+  @media (min-width: 721px) {
+    .support-spotlight {
+      right: 24px;
+      bottom: 92px;
+    }
+  }
+  .support-spotlight-close {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    color: var(--neutral-400);
+    background: transparent;
+    cursor: pointer;
+  }
+  .support-spotlight-close svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+  .support-spotlight-body {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr);
+    align-items: start;
+    gap: 9px;
+  }
+  .support-spotlight-dot {
+    width: 8px;
+    height: 8px;
+    margin-top: 5px;
+    border-radius: 50%;
+    background: #4ade80;
+    box-shadow: 0 0 0 4px rgba(74,222,128,.22);
+  }
+  .support-spotlight-copy {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  .support-spotlight-copy strong {
+    color: #ffffff;
+    font-size: .8rem;
+    font-weight: 760;
+    line-height: 1.35;
+  }
+  .support-spotlight-copy small {
+    color: #a7f3d0;
+    font-size: .68rem;
+    line-height: 1.35;
+  }
+  .support-spotlight-arrow {
+    display: inline-block;
+    color: #fbbf24;
+    animation: spotlight-arrow-nudge 1.1s ease-in-out infinite;
+  }
+  @keyframes spotlight-in {
+    from { opacity: 0; transform: translateY(10px) scale(.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes spotlight-breathe {
+    0%, 100% { border-color: rgba(74,222,128,.82); box-shadow: 0 16px 36px rgba(0,0,0,.62), 0 0 20px rgba(34,197,94,.26); }
+    50% { border-color: rgba(251,191,36,.85); box-shadow: 0 16px 36px rgba(0,0,0,.62), 0 0 28px rgba(251,191,36,.32); }
+  }
+  @keyframes spotlight-arrow-nudge {
+    0%, 100% { transform: translate(0, 0); }
+    50% { transform: translate(3px, 3px); }
+  }
+
+  /* 连续换号安抚条、未知错误共情撇清卡及教程内嵌小链 */
+  .retry-empathy-banner {
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(251,191,36,.32);
+    background: rgba(245,158,11,.10);
+    color: #fde68a;
+    font-size: .73rem;
+    font-weight: 600;
+    line-height: 1.48;
+  }
+  .unknown-error-empathy {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(251,191,36,.28);
+    background: rgba(245,158,11,.08);
+  }
+  .unknown-error-empathy p {
+    margin: 0;
+    color: #fef3c7;
+    font-size: .72rem;
+    line-height: 1.55;
+  }
+  .register-guide-inline-link {
+    display: inline-flex;
+    justify-self: center;
+    align-items: center;
+    min-height: 40px;
+    padding: 6px 10px;
+    color: #cbd5e1;
+    font-size: .73rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color .18s ease;
+  }
+  .register-guide-inline-link:hover {
+    color: #fbbf24;
+  }
+  .update-tradeoff.is-catalyst {
+    border: 1px solid rgba(251,191,36,.36);
+    background: linear-gradient(145deg, rgba(245,158,11,.16), rgba(38,28,16,.45));
+    box-shadow: 0 4px 14px rgba(245,158,11,.1);
+  }
+  .update-tradeoff.is-catalyst strong {
+    color: #fbbf24;
+    font-size: .76rem;
+  }
+  .update-tradeoff.is-catalyst p {
+    color: #fef3c7;
+    font-size: .72rem;
+    line-height: 1.52;
   }
   .benefit-modal-shop-btn:active {
     transform: scale(.97);
@@ -3761,18 +3851,299 @@ body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
     min-width: 0;
   }
   .result-store-bar .store-text-group strong {
-    font-size: .74rem !important;
-    white-space: nowrap !important;
-    letter-spacing: -0.02em !important;
-    line-height: 1.3 !important;
+    font-size: .75rem !important;
+    white-space: normal !important;
+    word-break: break-word;
+    letter-spacing: -0.015em !important;
+    line-height: 1.32 !important;
     margin-bottom: 2px !important;
   }
   .result-store-bar .store-text-group small {
-    font-size: .64rem !important;
-    white-space: nowrap !important;
-    letter-spacing: -0.025em !important;
-    line-height: 1.25 !important;
-    color: #9ca3af !important;
+    font-size: .65rem !important;
+    white-space: normal !important;
+    word-break: break-word;
+    letter-spacing: -0.01em !important;
+    line-height: 1.32 !important;
+    color: #cbd5e1 !important;
+  }
+  .result-store-bar.is-escalated .result-store-link {
+    border-color: rgba(251,191,36,.48) !important;
+    background: linear-gradient(110deg, rgba(46,32,16,.92) 0%, rgba(28,22,18,.95) 60%, #161519 100%) !important;
+    box-shadow: 0 0 0 1px rgba(251,191,36,.22), 0 8px 24px rgba(245,158,11,.14) !important;
+  }
+  .result-store-bar.is-escalated .store-text-group strong {
+    color: #fef3c7 !important;
+  }
+  .result-store-bar.is-escalated .store-text-group small {
+    color: #fde68a !important;
+  }
+  .result-store-register-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    margin-top: 6px;
+    padding: 6px 8px;
+    color: #94a3b8;
+    font-size: .69rem;
+    text-decoration: none;
+    text-align: center;
+    transition: color .18s ease;
+  }
+  .result-store-register-link:hover {
+    color: #fde68a;
+  }
+
+  /* 独立自注册美区号长教程页 (/register-guide) 样式 */
+  .guide-page-shell {
+    width: min(100% - 32px, 680px);
+    margin-inline: auto;
+    padding: max(18px, env(safe-area-inset-top)) 0 max(96px, calc(env(safe-area-inset-bottom, 0px) + 86px));
+    display: grid;
+    gap: 18px;
+  }
+  .guide-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .guide-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.12);
+    color: #e2e8f0;
+    background: rgba(255,255,255,.04);
+    font-size: .78rem;
+    font-weight: 650;
+    text-decoration: none;
+    transition: background .18s ease, border-color .18s ease;
+  }
+  .guide-back-link:hover {
+    border-color: rgba(255,255,255,.26);
+    background: rgba(255,255,255,.08);
+  }
+  .guide-hero-card,
+  .guide-section-card,
+  .guide-funnel-card {
+    padding: 18px 16px;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,.09);
+    background: rgba(18,20,23,.92);
+    box-shadow: 0 12px 32px rgba(0,0,0,.35);
+    display: grid;
+    gap: 12px;
+  }
+  .guide-hero-badge {
+    display: inline-flex;
+    width: fit-content;
+    padding: 3px 9px;
+    border-radius: 999px;
+    color: #6ee7b7;
+    background: rgba(16,185,129,.14);
+    border: 1px solid rgba(52,211,153,.35);
+    font-size: .68rem;
+    font-weight: 750;
+  }
+  .guide-hero-card h1 {
+    margin: 0;
+    color: #ffffff;
+    font-size: 1.25rem;
+    font-weight: 820;
+    line-height: 1.3;
+  }
+  .guide-hero-card p {
+    margin: 0;
+    color: var(--neutral-300, #c8cdd0);
+    font-size: .8rem;
+    line-height: 1.6;
+  }
+  .guide-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .guide-section-head h2 {
+    margin: 0;
+    color: #f8fafc;
+    font-size: .96rem;
+    font-weight: 780;
+  }
+  .guide-prep-grid {
+    display: grid;
+    gap: 10px;
+  }
+  .guide-prep-item {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 10px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.07);
+    background: rgba(255,255,255,.025);
+  }
+  .guide-prep-item.is-alert {
+    border-color: rgba(251,191,36,.38);
+    background: rgba(245,158,11,.09);
+  }
+  .guide-prep-num {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    color: #fef3c7;
+    background: rgba(245,158,11,.18);
+    border: 1px solid rgba(251,191,36,.35);
+    font-size: .74rem;
+    font-weight: 800;
+  }
+  .guide-prep-copy {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  .guide-prep-copy strong {
+    color: #f8fafc;
+    font-size: .8rem;
+    line-height: 1.38;
+  }
+  .guide-prep-item.is-alert .guide-prep-copy strong {
+    color: #fcd34d;
+  }
+  .guide-prep-copy p {
+    margin: 0;
+    color: var(--neutral-400);
+    font-size: .72rem;
+    line-height: 1.5;
+  }
+  .guide-steps-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 9px;
+  }
+  .guide-steps-list li {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: rgba(255,255,255,.025);
+    border: 1px solid rgba(255,255,255,.06);
+  }
+  .guide-step-badge {
+    display: inline-flex;
+    justify-content: center;
+    padding: 3px 6px;
+    border-radius: 6px;
+    color: #93c5fd;
+    background: rgba(37,99,235,.16);
+    border: 1px solid rgba(96,165,250,.28);
+    font-size: .66rem;
+    font-weight: 750;
+  }
+  .guide-step-copy {
+    display: grid;
+    gap: 2px;
+  }
+  .guide-step-copy strong {
+    color: #f1f5f9;
+    font-size: .79rem;
+  }
+  .guide-step-copy small {
+    color: var(--neutral-400);
+    font-size: .7rem;
+    line-height: 1.48;
+  }
+  .guide-wip-notice {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px dashed rgba(148,163,184,.32);
+    background: rgba(15,23,42,.5);
+    display: grid;
+    gap: 3px;
+  }
+  .guide-wip-notice strong {
+    color: #e2e8f0;
+    font-size: .74rem;
+  }
+  .guide-wip-notice small {
+    color: #94a3b8;
+    font-size: .68rem;
+    line-height: 1.45;
+  }
+  .guide-funnel-card {
+    border-color: rgba(74,222,128,.34);
+    background: linear-gradient(155deg, rgba(16,44,34,.56), rgba(16,18,22,.96));
+  }
+  .guide-funnel-card h2 {
+    margin: 0;
+    color: #ffffff;
+    font-size: .98rem;
+    font-weight: 800;
+  }
+  .guide-scenarios {
+    display: grid;
+    gap: 9px;
+  }
+  .guide-scenario-item {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(0,0,0,.28);
+    border: 1px solid rgba(255,255,255,.08);
+    display: grid;
+    gap: 3px;
+  }
+  .guide-scenario-item strong {
+    color: #fde68a;
+    font-size: .78rem;
+  }
+  .guide-scenario-item p {
+    margin: 0;
+    color: #d1fae5;
+    font-size: .72rem;
+    line-height: 1.5;
+  }
+  .register-guide-cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 11px 16px;
+    border: 0;
+    border-radius: 12px;
+    color: #090a0b;
+    background: linear-gradient(135deg, #4ade80 0%, #22c55e 100%);
+    box-shadow: 0 6px 18px rgba(34,197,94,.28);
+    font: inherit;
+    font-size: .84rem;
+    font-weight: 780;
+    cursor: pointer;
+    transition: filter .16s ease, transform .16s ease;
+  }
+  .register-guide-cta:hover { filter: brightness(1.06); }
+  .register-guide-cta:active { transform: scale(.98); }
+  .register-guide-back-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    border: 1px solid rgba(255,255,255,.12);
+    color: #cbd5e1;
+    background: rgba(255,255,255,.04);
+    font-size: .76rem;
+    font-weight: 600;
+    text-decoration: none;
   }
   .result-store-bar .result-store-link::after {
     content: "";
@@ -3958,7 +4329,10 @@ body:has(#dedicatedContactActionSheet.is-open) .woot-widget-bubble {
     .aura-spark,
     .aura-circle-ripple,
     .aura-cleave-sweep::before,
-    .aura-cleave-sweep.is-double-cleave::after { animation: none !important; }
+    .aura-cleave-sweep.is-double-cleave::after,
+    .support-spotlight,
+    .support-spotlight-arrow,
+    .woot-widget-bubble.is-bubble-spotlighted { animation: none !important; }
     .copy-toast.is-visible .copy-toast-glyph path { stroke-dashoffset: 0 !important; }
     .copy-toast,
     .security-hold-btn,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -226,6 +227,180 @@ def test_login_result_three_tier_hierarchy_and_asset_versions() -> None:
     # 验证次级弱化分区样式及核心资产版本已更新
     assert ".result-secondary-choices" in theme_css
     assert ".result-secondary-divider" in theme_css
-    assert "theme-jakub.css?v=20260920-79" in markup
-    assert "app.js?v=20260920-56" in markup
+    assert "theme-jakub.css?v=20260920-84" in markup
+    assert "holo-pack.css?v=20261211-4" in markup
+    assert "holo-pack.js?v=20261211-3" in markup
+    assert "app.js?v=20260920-62" in markup
     assert "sound.js?v=20260920-19" in markup
+
+
+def test_second_tier_conversion_funnel_and_register_guide_contract() -> None:
+    # 验证第二层转化漏斗收口、1:1 原版浅暖白摄影棚全息卡包、独立自注册教程页及零口令/零黑话红线契约
+    root = Path(__file__).parents[1] / "static"
+    index_html = (root / "index.html").read_text(encoding="utf-8")
+    app_js = (root / "app.js").read_text(encoding="utf-8")
+    holo_js = (root / "holo-pack.js").read_text(encoding="utf-8")
+    holo_css = (root / "holo-pack.css").read_text(encoding="utf-8")
+    guide_html = (root / "register-guide.html").read_text(encoding="utf-8")
+    guide_js = (root / "register-guide.js").read_text(encoding="utf-8")
+    theme_css = (root / "theme-jakub.css").read_text(encoding="utf-8")
+
+    # 红线校验：全站静态资源不得出现任何口令提示、套餐黑话、旧抽屉残留、主动弹窗控制或 DOM 字符串注入
+    forbidden_tokens = (
+        "获取小火箭独享账号",
+        "口令",
+        "暗号",
+        "白号",
+        "礼品卡",
+        "订阅链接",
+        "底层风控",
+        "不可抗力",
+        "版本答案",
+        "三件套",
+        "dedicatedAccountActionSheet",
+        "dedicatedContactActionSheet",
+        "chatwoot.toggle",
+        "innerHTML",
+        "insertAdjacentHTML",
+        "outerHTML",
+    )
+    for filename, content in (
+        ("index.html", index_html),
+        ("app.js", app_js),
+        ("holo-pack.js", holo_js),
+        ("holo-pack.css", holo_css),
+        ("register-guide.html", guide_html),
+        ("register-guide.js", guide_js),
+        ("theme-jakub.css", theme_css),
+    ):
+        for token in forbidden_tokens:
+            assert token not in content, f"{filename} 意外包含禁用标识: {token}"
+
+    # 校验冗余废话块已从页面与交互逻辑清除
+    assert "unknown-error-empathy" not in index_html
+    assert "unknown-error-empathy" not in app_js
+    assert "benefit-bundle-list" not in index_html
+    assert "benefit-bundle-list" not in app_js
+    assert "benefit-bundle" not in theme_css
+
+    # 校验核对登录页保持极简：#resultStoreBar 与 #retryEmpathyBanner 永久强制隐藏
+    assert 'id="resultStoreBar" class="result-store-bar hidden"' in index_html
+    assert 'id="retryEmpathyBanner" class="retry-empathy-banner hidden"' in index_html
+    assert 'storeBar.classList.add("hidden")' in app_js
+    assert 'empathyBanner.classList.add("hidden")' in app_js
+    assert 'storeBar.classList.remove("hidden")' not in app_js
+    assert 'storeBar.classList.toggle("hidden"' not in app_js
+    assert 'byId("resultStoreBar").classList.remove("hidden")' not in app_js
+    assert 'byId("resultStoreBar").classList.toggle("hidden"' not in app_js
+
+    # 校验 1:1 原版浅暖白摄影棚舞台、克莱因蓝卡袋、两幕节奏、卡袋印刷与底部微凸按钮契约
+    assert "holo-studio-modal" in index_html
+    assert 'data-holo-phase="pack"' in index_html
+    assert 'id="holoStage"' in index_html
+    assert 'id="holoPack"' in index_html
+    assert 'id="holoHit"' in index_html
+    assert 'id="holoReplayBtn"' in index_html
+    assert 'id="holoConfettiCanvas"' in index_html
+    assert 'id="holoCaption"' in index_html
+    assert "划开封条 ⟶" in index_html
+    assert "专属礼遇" in index_html
+    assert "内含 3 张卡" in index_html
+    assert "一次到位" in index_html
+    assert "横向划开顶部封条，或轻点卡袋撕开" in index_html
+    assert "NO.03" in index_html
+    assert "全套一次搞定 · 去点右下角客服 ↘" in index_html
+
+    assert 'ASSET_BASE = "/assets/assets/holo"' in holo_js
+    assert "专属账号" in holo_js
+    assert "正版软件" in holo_js
+    assert "连网直通" in holo_js
+    assert "window.HoloPackModal" in holo_js
+    assert "RelaySound" in holo_js
+    assert "prefers-reduced-motion" in holo_js
+
+    assert "--studio-bg: #e8e5df" in holo_css
+    assert "--holo-pack: #2b3ff0" in holo_css
+    assert 'url("/assets/assets/holo/svg/glitter.svg")' in holo_css
+    assert 'url("/assets/assets/holo/svg/pouch-mask.svg")' in holo_css
+    assert "@media (pointer: coarse)" in holo_css
+    assert "@media (prefers-reduced-motion: reduce)" in holo_css
+
+    # 校验从 holo-yashb 拷贝的 23 个原版 3D 立体角色与 SVG 蒙版文件全部落盘存在
+    holo_assets = root / "assets" / "holo"
+    expected_assets = [
+        "svg/glitter.svg",
+        "svg/pouch-mask.svg",
+        "characters/blip/body.webp",
+        "characters/blip/eye-left.webp",
+        "characters/blip/eye-right.webp",
+        "characters/blip/joy.webp",
+        "characters/blip/mouth.webp",
+        "characters/facet/body.webp",
+        "characters/facet/eye-left.webp",
+        "characters/facet/eye-right.webp",
+        "characters/facet/joy.webp",
+        "characters/facet/mouth.webp",
+        "characters/nova/body.webp",
+        "characters/nova/eye-left.webp",
+        "characters/nova/eye-right.webp",
+        "characters/nova/joy.webp",
+        "characters/nova/mouth.webp",
+        "characters/sparkle/body.webp",
+        "characters/sparkle/eye-left.webp",
+        "characters/sparkle/eye-right.webp",
+        "characters/sparkle/mouth.webp",
+        "characters/sparkle/ouch.webp",
+        "characters/sparkle/sweat.webp",
+    ]
+    for rel_path in expected_assets:
+        assert (holo_assets / rel_path).is_file(), f"缺少全息素材文件: {rel_path}"
+
+    assert "HoloPackModal?.open" in app_js
+    assert "HoloPackModal?.pause" in app_js
+    assert "holopack:opened" in app_js
+    assert "holoPackOpened" in app_js
+    assert 'referrerPolicy: "same-origin"' in app_js
+
+    # 校验精简大白话主触点与气泡聚光指引契约
+    assert 'id="supportBubbleSpotlight"' in index_html
+    assert "试了几次还是报错？换用专属账号" in index_html
+    assert "一对一指引 · 几分钟一次搞定" in index_html
+    assert '<button id="storeLink"' in index_html
+    assert '<button id="emptyStoreLink"' in index_html
+    assert '<button id="benefitModalShopLink"' in index_html
+    assert 'href="/register-guide"' in index_html
+    assert "function triggerSupportBubbleSpotlight()" in app_js
+
+    # 校验独立自注册教程页引用一致版本、外部脚本、大白话说明及返回首页链接
+    assert "theme-jakub.css?v=20260920-84" in guide_html
+    assert "register-guide.js?v=20260920-3" in guide_html
+    assert "苹果充值卡" in guide_html
+    assert "一对一指引 · 几分钟一次搞定" in guide_html
+    assert 'href="/"' in guide_html
+    assert 'id="guideSupportBtn"' in guide_html
+    assert 'id="supportBubbleSpotlight"' in guide_html
+    assert "https://chatwoot.1yo.cc" in guide_js
+    assert "sdk-v3.js" in guide_js
+
+    # 防回归契约：校验隐藏全息模态框强制不可占位、矮屏零裁切、两幕按钮显隐与 Chatwoot 容器不包含破坏 fixed 的样式
+    assert ".benefit-modal.holo-studio-modal.hidden" in holo_css
+    assert "display: none !important;" in holo_css
+    assert "max-height: none;" in holo_css
+    assert "overflow: visible;" in holo_css
+    assert '.benefit-modal.holo-studio-modal:not([data-holo-phase="spread"]) .holo-again-btn' in holo_css
+    assert "line-height: 1.35;" in holo_css
+
+    spotlight_start = theme_css.index("is-bubble-spotlighted")
+    mobile_media_start = theme_css.index("@media (max-width: 720px)")
+    mobile_media_end = theme_css.index("@layer jakub-theme", mobile_media_start)
+    unlayered_bubble_css = re.sub(
+        r"/\*.*?\*/",
+        "",
+        theme_css[spotlight_start:mobile_media_end],
+        flags=re.S,
+    )
+    assert "body .woot-widget-bubble:not(.woot--close):not(.woot--hide)" in unlayered_bubble_css
+    assert "transform" not in unlayered_bubble_css
+    assert "filter" not in unlayered_bubble_css
+    for holder_selector in ("#cw-bubble-holder", ".woot--bubble-holder", "#cw-widget-holder", ".woot-widget-holder"):
+        assert holder_selector not in unlayered_bubble_css

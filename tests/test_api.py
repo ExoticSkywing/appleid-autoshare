@@ -438,3 +438,34 @@ async def test_real_adapters_reveal_order_zero_source_leak_and_restart_404(
             json={"account_id": "acc_000000000000"},
         )
         assert restart_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_register_guide_route_returns_html_with_security_headers(redis_client, settings) -> None:
+    # 验证独立自注册教程页路由（含尾部斜杠兼容）可正常返回 200 HTML 与完整安全响应头
+    app = create_app(settings=settings, redis_client=redis_client, start_pollers=False)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver") as client:
+        for path in ("/register-guide", "/register-guide/"):
+            response = await client.get(path)
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/html")
+            assert response.headers["cache-control"] == "no-store, max-age=0"
+            assert response.headers["x-content-type-options"] == "nosniff"
+            csp = response.headers["content-security-policy"]
+            assert "https://chatwoot.1yo.cc" in csp
+            assert "wss://chatwoot.1yo.cc" in csp
+            assert "手把手自注册美区 Apple ID 教程" in response.text
+            assert "/assets/register-guide.js" in response.text
+
+        # 验证新建全息卡包静态资产与拷贝的原版 3D 角色/SVG 蒙版路由均可正常访问并返回安全响应头
+        for asset_path in (
+            "/assets/holo-pack.css",
+            "/assets/holo-pack.js",
+            "/assets/assets/holo/characters/sparkle/body.webp",
+            "/assets/assets/holo/characters/nova/joy.webp",
+            "/assets/assets/holo/svg/glitter.svg",
+            "/assets/assets/holo/svg/pouch-mask.svg",
+        ):
+            asset_resp = await client.get(asset_path)
+            assert asset_resp.status_code == 200
+            assert asset_resp.headers["x-content-type-options"] == "nosniff"

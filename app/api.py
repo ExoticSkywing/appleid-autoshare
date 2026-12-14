@@ -280,6 +280,12 @@ def create_app(
     async def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
 
+    @app.get("/register-guide", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/register-guide/", response_class=HTMLResponse, include_in_schema=False)
+    async def register_guide() -> FileResponse:
+        # 返回独立自注册美区账号教程页，复用站点统一安全响应头与 CSP 策略
+        return FileResponse(STATIC_DIR / "register-guide.html")
+
     @app.get("/robots.txt", include_in_schema=False)
     async def robots() -> Response:
         return Response("User-agent: *\nDisallow: /\n", media_type="text/plain")
