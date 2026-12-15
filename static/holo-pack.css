@@ -151,6 +151,7 @@
   overflow: hidden;
   perspective: 1400px;
   perspective-origin: 50% 42%;
+  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -187,18 +188,19 @@
   width: var(--holo-pw);
   height: var(--holo-ph);
   margin: calc(var(--holo-ph) / -2) 0 0 calc(var(--holo-pw) / -2);
+  touch-action: none;
 }
 
 .holo-ground {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: calc(var(--holo-pw) * 0.95);
-  height: calc(var(--holo-pw) * 0.16);
-  margin: calc(var(--holo-pw) * -0.08) 0 0 calc(var(--holo-pw) * -0.475);
+  width: calc(var(--holo-pw) * 1.04);
+  height: calc(var(--holo-pw) * 0.2);
+  margin: calc(var(--holo-pw) * -0.1) 0 0 calc(var(--holo-pw) * -0.52);
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(30 25 15 / 0.3), transparent);
-  filter: blur(6px);
+  background: radial-gradient(closest-side, rgb(30 25 15 / 0.26), rgb(30 25 15 / 0.1) 54%, transparent);
+  pointer-events: none;
 }
 
 /* ---------- 铝箔卡袋（1:1 复刻热封锯齿、褶皱高光与 3D 侧边） ---------- */
@@ -206,6 +208,7 @@
   position: absolute;
   inset: 0;
   backface-visibility: hidden;
+  pointer-events: none;
   transform: translateZ(calc(var(--holo-d) / 2));
   --tooth: calc(var(--holo-pw) / 26);
   background:
@@ -254,6 +257,7 @@
 
 .holo-rim {
   position: absolute;
+  pointer-events: none;
 }
 
 /* 袋面极简礼盒印刷排版 */
@@ -303,6 +307,7 @@
   width: 84%;
   top: 27.5%;
   aspect-ratio: 1;
+  pointer-events: none;
   transition: scale 0.35s var(--holo-spring);
 }
 
@@ -470,6 +475,7 @@
   position: absolute;
   inset: 0;
   transform-style: preserve-3d;
+  pointer-events: none;
   visibility: hidden;
 }
 
@@ -510,7 +516,7 @@
   position: absolute;
   inset: 0;
   z-index: 2;
-  filter: drop-shadow(0 1.5px 1.2px rgb(0 0 0 / 0.42));
+  pointer-events: none;
 }
 
 .holo-lip {
@@ -518,21 +524,27 @@
   inset: 0;
   z-index: 2;
   clip-path: polygon(0 0);
-  background: linear-gradient(100deg, #f4f6fb, #fff 14%, #bfc8da 27%, #fff 42%, #c9d1e1 58%, #fbfcff 72%, #b9c2d4 86%, #eef1f7);
+  pointer-events: none;
+  background: linear-gradient(100deg, #eef2f8, #fff 14%, #aeb8cc 27%, #fff 42%, #bcc6d8 58%, #fbfcff 72%, #a8b3c7 86%, #eef1f7);
 }
 
+/* 扩大置顶卡袋抓取热区：顶部封条上下外扩 32px、左右外扩 28px 并完整包住袋身正面 */
 .holo-hit {
   position: absolute;
-  inset: -24px -16px -8px;
+  inset: -32px -28px -18px -28px;
+  z-index: 12;
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: 22px;
   background: none;
   appearance: none;
   cursor: grab;
+  pointer-events: auto;
   touch-action: none;
-  transform: translateZ(calc(var(--holo-d) / 2 + 1px));
+  user-select: none;
+  -webkit-user-select: none;
+  transform: translateZ(calc(var(--holo-d) / 2 + 24px));
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -546,16 +558,9 @@
   cursor: grabbing;
 }
 
-/* 彩虹光波 SVG */
+/* 彩虹光流已迁入 Canvas2D 合并绘制，隐藏 SVG 占位节点避免多余 3D 合成层开销 */
 .holo-flow {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: var(--holo-pw);
-  height: var(--holo-ph);
-  margin: calc(var(--holo-ph) / -2) 0 0 calc(var(--holo-pw) / -2);
-  transform-style: preserve-3d;
-  pointer-events: none;
+  display: none;
 }
 
 .holo-rays {
@@ -582,9 +587,10 @@
   cursor: pointer;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  --px: 50;
-  --py: 50;
-  --hyp: 0;
+  --fx: 0;
+  --fy: 0;
+  --h: 0;
+  --fa: 1;
 }
 
 .holo-card:focus {
@@ -603,6 +609,17 @@
   border-radius: calc(var(--holo-cw) * 0.05);
 }
 
+.holo-card-face,
+.holo-card-pop {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.holo-card.is-back-shown .holo-card-face,
+.holo-card.is-back-shown .holo-card-pop {
+  visibility: hidden;
+}
+
 .holo-slab {
   background: var(--edge);
   pointer-events: none;
@@ -618,7 +635,6 @@
 .holo-card-face {
   overflow: hidden;
   isolation: isolate;
-  container-type: inline-size;
   background: var(--frame);
   color: var(--text);
 }
@@ -629,7 +645,7 @@
   right: 6%;
   top: 4.3%;
   height: 60%;
-  border-radius: 4cqw;
+  border-radius: calc(var(--holo-cw) * 0.04);
   overflow: hidden;
   box-shadow:
     inset 0 2px 5px rgb(0 0 0 / 0.35),
@@ -638,13 +654,12 @@
 
 .holo-card-drop {
   position: absolute;
-  left: 28%;
-  right: 28%;
-  bottom: 7%;
-  height: 8%;
+  left: 26%;
+  right: 26%;
+  bottom: 6.5%;
+  height: 9%;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(0 0 0 / 0.5), transparent);
-  filter: blur(1.5px);
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.42), rgb(0 0 0 / 0.14) 55%, transparent);
   opacity: 0;
   transition: opacity 0.4s;
 }
@@ -657,7 +672,7 @@
   position: absolute;
   left: 7%;
   top: 68.5%;
-  font: 700 8.6cqw / 1 ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  font: 700 calc(var(--holo-cw) * 0.086) / 1 ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 
@@ -665,10 +680,10 @@
   position: absolute;
   right: 7%;
   top: 69.5%;
-  padding: 1.6cqw 2.6cqw;
-  border-radius: 9cqw;
+  padding: calc(var(--holo-cw) * 0.016) calc(var(--holo-cw) * 0.026);
+  border-radius: calc(var(--holo-cw) * 0.09);
   background: rgb(127 127 127 / 0.16);
-  font: 600 3.6cqw / 1 system-ui, sans-serif;
+  font: 600 calc(var(--holo-cw) * 0.036) / 1 system-ui, sans-serif;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -687,7 +702,7 @@
 .holo-card-rar {
   position: absolute;
   bottom: 5.5%;
-  font: 500 3.8cqw / 1 system-ui, sans-serif;
+  font: 500 calc(var(--holo-cw) * 0.038) / 1 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -710,7 +725,7 @@
   top: 5.5%;
   aspect-ratio: 1;
   transform: translateZ(0.5px);
-  transition: transform 0.7s var(--holo-spring);
+  transition: transform 0.7s var(--holo-spring), opacity 220ms var(--holo-ease-out);
   pointer-events: none;
 }
 
@@ -718,47 +733,69 @@
   transform: translateZ(calc(var(--holo-cw) * 0.14));
 }
 
-.holo-card-pop .holo-rig-body {
-  filter: drop-shadow(0 3px 5px rgb(0 0 0 / 0.3));
+.holo-card.is-dimmed .holo-card-pop {
+  opacity: 0.65;
 }
 
-/* 3 层光学镀膜（虹彩 + 闪片 + 耀斑 + 双窗摄影棚清漆） */
-.holo-foil-layer,
-.holo-glare-layer {
+/* 固定裁切包壳：让大尺寸溢出光膜层做纯 GPU transform 平移时绝不漏边 */
+.holo-foil-wrap {
   position: absolute;
   inset: 0;
   z-index: 2;
   border-radius: inherit;
+  overflow: hidden;
   pointer-events: none;
 }
 
+/* 3 层光学镀膜（纯 GPU translate3d + opacity 合成，零每帧重绘） */
+.holo-foil-layer,
+.holo-glare-layer {
+  position: absolute;
+  inset: -60%;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: opacity 220ms var(--holo-ease-out);
+}
+
 .holo-foil-layer {
-  background: var(--holo-rainbow) calc(var(--px) * 1%) calc(var(--py) * 1%) / 400% 400%;
+  background: var(--holo-rainbow) 50% 50% / 180% 180%;
   mix-blend-mode: color-dodge;
-  opacity: calc(0.3 + var(--hyp) * 0.6);
+  opacity: calc((0.3 + var(--h, 0) * 0.6) * var(--fa, 1));
   filter: brightness(0.7) contrast(1.5) saturate(1.4);
+  transform: translate3d(calc(var(--fx, 0) * -0.9%), calc(var(--fy, 0) * -0.9%), 0);
 }
 
 .holo-foil-layer::after {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: inherit;
   background: inherit;
   -webkit-mask: var(--holo-glitter) 0 0 / 140px 140px;
   mask: var(--holo-glitter) 0 0 / 140px 140px;
-  filter: brightness(1.8);
+  opacity: 0.92;
+}
+
+/* 飞行出场期冻结高开销光学滤镜层，待落地转为 spread 后再 220ms 平滑亮起 */
+.holo-card.is-flying .holo-foil-layer,
+.holo-card.is-flying .holo-foil-layer::after,
+.holo-card.is-flying .holo-glare-layer,
+.holo-card.is-flying .holo-glaze-layer::before {
+  opacity: 0 !important;
+  visibility: hidden;
 }
 
 .holo-glare-layer {
+  z-index: 2;
   background: radial-gradient(
-    farthest-corner circle at calc(var(--px) * 1%) calc(var(--py) * 1%),
-    rgb(255 255 255 / 0.8),
-    rgb(255 255 255 / 0.12) 38%,
-    rgb(0 0 0 / 0.3)
+    closest-side circle at 50% 50%,
+    rgb(255 255 255 / 0.78),
+    rgb(255 255 255 / 0.14) 42%,
+    rgb(0 0 0 / 0.24) 85%,
+    transparent
   );
   mix-blend-mode: overlay;
-  opacity: calc(0.25 + var(--hyp) * 0.55);
+  opacity: calc((0.25 + var(--h, 0) * 0.55) * var(--fa, 1));
+  transform: translate3d(calc(var(--fx, 0) * 1.4%), calc(var(--fy, 0) * 1.4%), 0);
 }
 
 .holo-glaze-layer {
@@ -766,34 +803,185 @@
   inset: 0;
   z-index: 3;
   border-radius: inherit;
+  overflow: hidden;
   pointer-events: none;
   box-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 0.28),
     inset 0 2px 1.5px rgb(255 255 255 / 0.8),
     inset 0 -2px 4px rgb(0 0 0 / 0.18);
-  background:
-    radial-gradient(42% 26% at calc(var(--px) * 1%) calc(var(--py) * 1%), rgb(255 255 255 / calc(0.1 + var(--hyp) * 0.5)), #0000),
-    linear-gradient(rgb(255 255 255 / 0.24), #0000 16%);
+  background: linear-gradient(rgb(255 255 255 / 0.24), #0000 18%);
 }
 
 .holo-glaze-layer::before {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  -webkit-mask: linear-gradient(#000 30%, #0000 88%);
-  mask: linear-gradient(#000 30%, #0000 88%);
+  inset: -15% -65%;
+  pointer-events: none;
   background: linear-gradient(
     112deg,
     #0000 44%,
-    rgb(255 255 255 / 0.4) 44.4%,
-    rgb(255 255 255 / 0.13) 52%,
+    rgb(255 255 255 / 0.38) 44.4%,
+    rgb(255 255 255 / 0.12) 52%,
     #0000 52.4%,
     #0000 54%,
-    rgb(255 255 255 / 0.22) 54.3%,
-    rgb(255 255 255 / 0.05) 56.4%,
+    rgb(255 255 255 / 0.2) 54.3%,
+    rgb(255 255 255 / 0.04) 56.4%,
     #0000 56.7%
-  ) calc((100 - var(--px)) * 1%) 0 / 220% 100%;
+  );
+  opacity: calc((0.68 + var(--h, 0) * 0.32) * var(--fa, 1));
+  transform: translate3d(calc(var(--fx, 0) * -1.2%), 0, 0);
+}
+
+/* C 位退让暗化遮罩：只改单一合成层透明度，绝不改父级 preserve-3d 节点的 opacity 避免离屏扁平化 */
+.holo-dim-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  background: rgb(22 20 18 / 0.44);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms var(--holo-ease-out);
+}
+
+.holo-card.is-dimmed .holo-dim-layer {
+  opacity: 1;
+}
+
+/* 卡片背面右上角原厂工艺双面轻翻印记（无边框、无胶囊底，同色系柔和通透融入卡背） */
+.holo-back-mark {
+  flex: 0 0 auto;
+  width: calc(var(--holo-cw) * 0.068);
+  height: calc(var(--holo-cw) * 0.068);
+  color: var(--back-eyebrow);
+  opacity: 0.72;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* 3D 背面容器：贴合实体卡厚外侧并隐藏背面渲染，未翻面平时保持 visibility:hidden 0 额外 GPU 负担 */
+.holo-card-back {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--holo-cw) * 0.05);
+  transform: rotateY(180deg) translateZ(5.2px);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(var(--holo-cw) * 0.092) calc(var(--holo-cw) * 0.085) calc(var(--holo-cw) * 0.082);
+  background: var(--back-bg);
+  color: var(--back-ink);
+  border: 1px solid var(--back-border);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.36),
+    inset 0 -2px 6px rgb(0 0 0 / 0.14),
+    0 22px 36px -14px rgb(20 16 40 / 0.42);
+}
+
+.holo-card.is-flip-visible .holo-card-back {
+  visibility: visible;
+}
+
+.holo-back-frame {
+  position: absolute;
+  inset: calc(var(--holo-cw) * 0.038);
+  border-radius: calc(var(--holo-cw) * 0.034);
+  border: 1px solid var(--back-frame);
+  box-shadow: var(--back-frame-shadow, none);
+  pointer-events: none;
+}
+
+.holo-back-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--holo-cw) * 0.03);
+}
+
+.holo-back-eyebrow {
+  font: 700 calc(var(--holo-cw) * 0.044) / 1.15 -apple-system, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  color: var(--back-eyebrow);
+  font-variant-numeric: tabular-nums;
+}
+
+.holo-back-list {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--holo-cw) * 0.052);
+  margin: calc(var(--holo-cw) * 0.02) 0;
+}
+
+.holo-back-item {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--holo-cw) * 0.042);
+  padding-top: calc(var(--holo-cw) * 0.046);
+  border-top: 1px solid var(--back-divider);
+}
+
+.holo-back-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.holo-back-dot {
+  flex: 0 0 auto;
+  width: calc(var(--holo-cw) * 0.068);
+  height: calc(var(--holo-cw) * 0.068);
+  margin-top: calc(var(--holo-cw) * 0.008);
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--back-dot-bg);
+  border: 1px solid var(--back-dot-border);
+  color: var(--back-ink);
+  font: 700 calc(var(--holo-cw) * 0.034) / 1 ui-rounded, system-ui, sans-serif;
+}
+
+.holo-back-copy {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--holo-cw) * 0.016);
+  min-width: 0;
+}
+
+.holo-back-item-title {
+  font: 700 calc(var(--holo-cw) * 0.066) / 1.2 ui-rounded, "SF Pro Rounded", "PingFang SC", system-ui, sans-serif;
+  letter-spacing: -0.01em;
+  color: var(--back-ink);
+}
+
+.holo-back-item-desc {
+  font: 500 calc(var(--holo-cw) * 0.045) / 1.4 -apple-system, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  color: var(--back-muted);
+}
+
+.holo-back-stamp {
+  position: relative;
+  z-index: 1;
+  align-self: stretch;
+  text-align: center;
+  padding: calc(var(--holo-cw) * 0.032) calc(var(--holo-cw) * 0.04);
+  border-radius: calc(var(--holo-cw) * 0.028);
+  background: var(--back-stamp-bg);
+  border: 1px solid var(--back-stamp-border);
+  color: var(--back-stamp-ink);
+  font: 700 calc(var(--holo-cw) * 0.044) / 1.2 -apple-system, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  letter-spacing: 0.1em;
 }
 
 /* 原版 3 大神仙卡框与插画窗 */
@@ -802,12 +990,15 @@
   --text: #1b1a17;
 }
 
-.holo-card.common .holo-foil-layer {
+.holo-card.common .holo-foil-wrap {
   inset: 4.3% 6% 35.7%;
-  border-radius: 4cqw;
+  border-radius: calc(var(--holo-cw) * 0.04);
+}
+
+.holo-card.common .holo-foil-layer {
   -webkit-mask: var(--holo-glitter) 0 0 / 110px 110px;
   mask: var(--holo-glitter) 0 0 / 110px 110px;
-  opacity: calc(0.55 + var(--hyp) * 0.45);
+  opacity: calc((0.55 + var(--h, 0) * 0.45) * var(--fa, 1));
 }
 
 .holo-card.common .holo-foil-layer::after {
@@ -817,6 +1008,18 @@
 .holo-card.blip {
   --frame: linear-gradient(165deg, #ffe8dc, #f9c9b3);
   --edge: #dba68f;
+  --back-bg: linear-gradient(165deg, #fff6f1, #f7d4c3);
+  --back-ink: #2a1d17;
+  --back-eyebrow: rgb(118 68 48 / 0.88);
+  --back-muted: rgb(42 29 23 / 0.72);
+  --back-border: rgb(186 124 98 / 0.38);
+  --back-frame: rgb(166 105 82 / 0.24);
+  --back-divider: rgb(166 105 82 / 0.15);
+  --back-dot-bg: rgb(255 255 255 / 0.62);
+  --back-dot-border: rgb(166 105 82 / 0.28);
+  --back-stamp-bg: rgb(255 255 255 / 0.44);
+  --back-stamp-border: rgb(156 96 74 / 0.34);
+  --back-stamp-ink: #5a3425;
 }
 
 .holo-card.blip .holo-card-win {
@@ -834,6 +1037,21 @@
   background: radial-gradient(circle at 50% 42%, #7d66ff, #2c1f86 55%, #160f4a);
 }
 
+.holo-card.facet .holo-card-back {
+  --back-bg: linear-gradient(165deg, #252b61, #121530);
+  --back-ink: #eef0ff;
+  --back-eyebrow: rgb(196 206 255 / 0.88);
+  --back-muted: rgb(238 240 255 / 0.76);
+  --back-border: rgb(160 176 255 / 0.32);
+  --back-frame: rgb(180 192 255 / 0.24);
+  --back-divider: rgb(180 192 255 / 0.14);
+  --back-dot-bg: rgb(168 182 255 / 0.16);
+  --back-dot-border: rgb(198 208 255 / 0.34);
+  --back-stamp-bg: rgb(160 176 255 / 0.13);
+  --back-stamp-border: rgb(198 208 255 / 0.36);
+  --back-stamp-ink: #e4e8ff;
+}
+
 /* 卡 3：皇室香槟纯金放射光束卡 (.ultra.nova) */
 .holo-card.ultra {
   --frame: linear-gradient(135deg, #f9e7a8, #d6a43a 28%, #fff2c4 50%, #c38a26 72%, #f4d57e);
@@ -843,16 +1061,42 @@
 
 .holo-card.ultra .holo-foil-layer {
   mix-blend-mode: overlay;
-  opacity: calc(0.5 + var(--hyp) * 0.5);
+  opacity: calc((0.5 + var(--h, 0) * 0.5) * var(--fa, 1));
   background:
-    repeating-conic-gradient(from calc(var(--px) * 1deg) at 50% 40%, #0000 0 3deg, rgb(255 255 255 / 0.45) 4deg 5deg, #0000 6deg 10deg),
-    var(--holo-rainbow) calc(var(--px) * 1%) calc(var(--py) * 1%) / 400% 400%;
+    repeating-conic-gradient(from 0deg at 50% 48%, #0000 0 3deg, rgb(255 255 255 / 0.45) 4deg 5deg, #0000 6deg 10deg),
+    var(--holo-rainbow) 50% 50% / 180% 180%;
+  transform: translate3d(calc(var(--fx, 0) * -0.5%), calc(var(--fy, 0) * -0.5%), 0) rotate(calc(var(--fx, 0) * 0.7deg));
 }
 
 .holo-card.nova .holo-card-win {
   background:
     radial-gradient(circle at 50% 56%, rgb(255 232 160 / 0.95), #0000 55%),
     repeating-conic-gradient(from 0deg at 50% 56%, #ff5fa2 0 7.5deg, #ff8f5c 7.5deg 15deg);
+}
+
+.holo-card.nova .holo-card-back {
+  --back-bg: linear-gradient(145deg, #fbf0c4, #dfae45 42%, #fff3c7 68%, #c9922c);
+  --back-ink: #3a2600;
+  --back-eyebrow: rgb(88 56 0 / 0.88);
+  --back-muted: rgb(58 38 0 / 0.8);
+  --back-border: rgb(120 78 6 / 0.44);
+  --back-frame: rgb(120 78 6 / 0.34);
+  --back-frame-shadow: inset 0 0 0 calc(var(--holo-cw) * 0.012) rgb(255 248 214 / 0.56);
+  --back-divider: rgb(120 78 6 / 0.18);
+  --back-dot-bg: rgb(255 248 216 / 0.54);
+  --back-dot-border: rgb(120 78 6 / 0.34);
+  --back-stamp-bg: rgb(255 247 212 / 0.56);
+  --back-stamp-border: rgb(120 78 6 / 0.44);
+  --back-stamp-ink: #3a2600;
+}
+
+.holo-rainbow-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .holo-fx {
@@ -987,13 +1231,35 @@
   background: rgb(0 0 0 / 0.04);
 }
 
-/* 移动端硬件轻量化降级（完全复刻原版 @media (pointer: coarse)） */
+/* 移动端硬件轻量化降级（保留全息流光颜值，剥离 WebKit 高耗混色与 SVG 遮罩重栅格化） */
 @media (pointer: coarse) {
   .holo-slab:nth-child(-n+2) {
     display: none;
   }
   .holo-orb .holo-rig-body {
     filter: none;
+  }
+  .holo-foil-layer {
+    mix-blend-mode: screen;
+    filter: none;
+    opacity: calc((0.18 + var(--h, 0) * 0.34) * var(--fa, 1));
+  }
+  .holo-foil-layer::after {
+    display: none;
+  }
+  .holo-card.common .holo-foil-layer {
+    -webkit-mask: none;
+    mask: none;
+    mix-blend-mode: screen;
+    opacity: calc((0.24 + var(--h, 0) * 0.3) * var(--fa, 1));
+  }
+  .holo-card.ultra .holo-foil-layer {
+    mix-blend-mode: soft-light;
+    opacity: calc((0.36 + var(--h, 0) * 0.42) * var(--fa, 1));
+  }
+  .holo-glare-layer {
+    mix-blend-mode: normal;
+    opacity: calc((0.16 + var(--h, 0) * 0.32) * var(--fa, 1));
   }
 }
 

@@ -37,6 +37,15 @@
       label: "独享",
       mark: "●",
       caption: "专属账号 — 改密归你一人独享，随时秒登不再报错",
+      back: {
+        eyebrow: "NO.01 · 个人专属",
+        items: [
+          { title: "一人独享", desc: "改密完全归你，不与他人混用" },
+          { title: "稳定直登", desc: "告别反复弹验证码与登录报错" },
+          { title: "安全可控", desc: "密码与设备完全由你自己掌控" },
+        ],
+        stamp: "独享认证 · 永久归属",
+      },
     },
     {
       id: "facet",
@@ -47,6 +56,15 @@
       label: "永久直更",
       mark: "◆",
       caption: "正版软件 — 官方装进自己号里，日后随时直接更新",
+      back: {
+        eyebrow: "NO.02 · 官方正版",
+        items: [
+          { title: "官方渠道", desc: "亲手装入自己账号，安全放心" },
+          { title: "随时直更", desc: "日后新版本一点就更，不用重装" },
+          { title: "记录无忧", desc: "无需反复卸载，本地数据不丢失" },
+        ],
+        stamp: "正版直装 · 随时更新",
+      },
     },
     {
       id: "nova",
@@ -57,6 +75,15 @@
       label: "免费附赠",
       mark: "★",
       caption: "连网直通 — 额外免费附赠，软件装好直接连上",
+      back: {
+        eyebrow: "NO.03 · ★ 免费附赠",
+        items: [
+          { title: "免费赠送", desc: "全套方案额外附赠，零附加费" },
+          { title: "装好即用", desc: "无需自己四处摸索找连网方式" },
+          { title: "一步到位", desc: "软件与连网一次配齐，到手即连" },
+        ],
+        stamp: "免费附赠 · 装好即用",
+      },
     },
   ];
 
@@ -473,6 +500,61 @@
           const side = (slot - 1) * 0.2;
           air({ at, type: "lowpass", from: 760, to: 480, Q: 0.3, gain: 0.0449, bell: true, dur: 0.22, pan: [side, side] });
         },
+        flip(toBack = true, at = now()) {
+          if (!isSoundAllowed()) return;
+          // 清脆纸牌翻面划过空气的高通滤波白噪（~65ms）与轻弹音
+          air({
+            at,
+            type: "highpass",
+            from: toBack ? 1800 : 2400,
+            to: toBack ? 4200 : 1500,
+            Q: 0.9,
+            gain: 0.085,
+            attack: 0.004,
+            dur: 0.065,
+            send: 0.25,
+          });
+          coo(
+            toBack ? 720 : 620,
+            toBack ? [[0, 0.92], [0.045, 1.18]] : [[0, 1.08], [0.05, 0.84]],
+            { at: at + 0.008, gain: 0.042, attack: 0.003, send: 0.12, wave: "triangle" }
+          );
+        },
+        coinFlip(at = now()) {
+          if (!isSoundAllowed()) return;
+          // 首次硬币快旋专属拟音：指弹脆鸣 + 4 拍衰减切牌气流声
+          chime(1560, { at, gain: 0.055, dur: 0.16, send: 0.32 });
+          air({
+            at,
+            type: "highpass",
+            from: 2400,
+            to: 5200,
+            Q: 1.0,
+            gain: 0.08,
+            attack: 0.003,
+            dur: 0.055,
+            send: 0.2,
+          });
+          const beats = [
+            [0.09, 0.068, 2200, 3600],
+            [0.2, 0.052, 2000, 3300],
+            [0.36, 0.038, 1800, 2900],
+            [0.55, 0.028, 1500, 2400],
+          ];
+          for (const [offset, g, f0, f1] of beats) {
+            air({
+              at: at + offset,
+              type: "highpass",
+              from: f0,
+              to: f1,
+              Q: 0.9,
+              gain: g,
+              attack: 0.002,
+              dur: 0.045,
+              send: 0.16,
+            });
+          }
+        },
         tick(at = now()) {
           if (!isSoundAllowed()) return;
           coo(880, [[0, 0.9], [0.05, 1.12]], { at, gain: 0.04, send: 0 });
@@ -549,6 +631,12 @@
       lift(slot) {
         callSafe("lift", slot);
       },
+      flip(toBack) {
+        callSafe("flip", toBack);
+      },
+      coinFlip() {
+        callSafe("coinFlip");
+      },
       tick() {
         callSafe("tick");
       },
@@ -558,7 +646,7 @@
     };
   }
 
-  // ---------- 单 Canvas 透视彩带 ----------
+  // ---------- 单 Canvas 合并层：透视彩带 + 高帧率无滤镜彩虹光流 ----------
   class ConfettiSystem {
     constructor(canvasEl, { handheld = false, colors = [...BANDS, "#fff"] } = {}) {
       this.canvas = canvasEl;
@@ -567,6 +655,7 @@
       this.colors = colors;
       this.bits = [];
       this.used = false;
+      this.dpr = 1;
 
       this.shapes = [
         new Path2D(),
@@ -583,14 +672,26 @@
 
     resize(vw, vh, dpr = window.devicePixelRatio || 1) {
       if (!vw || !vh) return;
-      const d = Math.min(this.handheld ? 1.5 : 2, dpr);
-      this.canvas.width = Math.round(vw * d);
-      this.canvas.height = Math.round(vh * d);
+      // 移动端限制最大 1.5 倍分辨率以兼顾清晰度与帧率
+      this.dpr = Math.min(this.handheld ? 1.5 : 2, dpr);
+      this.canvas.width = Math.round(vw * this.dpr);
+      this.canvas.height = Math.round(vh * this.dpr);
+    }
+
+    clearFrame() {
+      if (!this.ctx || !this.used) return;
+      this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.used = false;
+    }
+
+    markUsed() {
+      this.used = true;
     }
 
     load() {
       this.bits = [];
-      const count = this.handheld ? 120 : 220;
+      const count = this.handheld ? 96 : 180;
       for (let i = 0; i < count; i += 1) {
         this.bits.push({
           kind: i % 3,
@@ -599,7 +700,7 @@
       }
     }
 
-    burst({ jag, vw, yAtFn }) {
+    burst({ vw, yAtFn }) {
       const yAt = yAtFn || (() => 12);
       this.bits.forEach((b, i) => {
         if (b.age !== undefined) return;
@@ -620,7 +721,7 @@
           glide: Math.sign(lx - 50) * rand(-200, 900),
           sc: rand(0.9, 1.9),
           ph: rand(0, 6.28),
-          age: i < 50 ? 0 : -rand(0, 0.22),
+          age: i < 45 ? 0 : -rand(0, 0.22),
         });
         b.x = b.y = b.z = 0;
       });
@@ -628,26 +729,27 @@
 
     step({ dt, vw, vh, ph, yAtFn, onStageFn }) {
       const fxc = this.ctx;
-      const fx = this.canvas;
-      if (!fxc) return;
-      if (this.used) {
-        fxc.setTransform(1, 0, 0, 1, 0, 0);
-        fxc.clearRect(0, 0, fx.width, fx.height);
-        this.used = false;
-      }
-      if (!this.bits.length || !vw || !vh) return;
+      if (!fxc || !this.bits.length || !vw || !vh) return;
 
-      const D = fx.width / vw;
+      const D = this.dpr;
       const ox = vw / 2;
       const oy = vh * 0.42;
       const R = Math.PI / 180;
 
-      this.bits = this.bits.filter((b) => {
-        if (b.age === undefined || (b.age += dt) < 0) return true;
+      let writeIdx = 0;
+      for (let idx = 0; idx < this.bits.length; idx += 1) {
+        const b = this.bits[idx];
+        if (b.age === undefined || (b.age += dt) < 0) {
+          this.bits[writeIdx++] = b;
+          continue;
+        }
         if (b.inside) {
-          b.ly -= (b.up * dt) / Math.max(ph, 120) * 100;
+          b.ly -= ((b.up * dt) / Math.max(ph, 120)) * 100;
           b.r += b.spin * dt;
-          if (b.ly > yAtFn(b.lx)) return true;
+          if (b.ly > yAtFn(b.lx)) {
+            this.bits[writeIdx++] = b;
+            continue;
+          }
           [b.x, b.y, b.z] = onStageFn(b.lx, b.ly, b.lz);
           b.inside = false;
           b.age = 0;
@@ -668,7 +770,7 @@
         b.y += b.vy * dt;
         b.r += b.spin * turn * dt;
         b.ph += 7 * turn * dt;
-        if (b.y >= vh / 2 + 50) return false;
+        if (b.y >= vh / 2 + 50) continue;
 
         const p = 1400 / (1400 - b.z);
         const k = D * p * b.sc;
@@ -686,8 +788,9 @@
         fxc.fillStyle = b.fill;
         fxc.fill(this.shapes[b.kind]);
         this.used = true;
-        return true;
-      });
+        this.bits[writeIdx++] = b;
+      }
+      this.bits.length = writeIdx;
     }
 
     hasActiveBits() {
@@ -696,11 +799,7 @@
 
     clear() {
       this.bits = [];
-      if (this.used && this.ctx) {
-        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-        this.used = false;
-      }
+      this.clearFrame();
     }
   }
 
@@ -796,6 +895,24 @@
     }
   }
 
+  // 纯 SVG DOM 节点绘制背面右上角极简无边框双面工艺微标
+  function createBackCraftMark() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("class", "holo-back-mark");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const paths = [
+      "M20 11a8.1 8.1 0 0 0-15.5-2m-.5-4v4h4",
+      "M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4",
+    ];
+    for (const d of paths) {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    return svg;
+  }
+
   function buildCardElement(cardData) {
     const el = document.createElement("button");
     el.type = "button";
@@ -837,20 +954,69 @@
     rarEl.className = "holo-card-rar";
     rarEl.textContent = `${cardData.mark} ${cardData.label}`;
 
+    const foilWrap = document.createElement("div");
+    foilWrap.className = "holo-foil-wrap";
     const holo = document.createElement("i");
     holo.className = "holo-foil-layer";
+    foilWrap.append(holo);
+
     const glare = document.createElement("i");
     glare.className = "holo-glare-layer";
     const glaze = document.createElement("i");
     glaze.className = "holo-glaze-layer";
+    const dim = document.createElement("i");
+    dim.className = "holo-dim-layer";
 
-    face.append(win, nameEl, typeEl, ruleEl, noEl, rarEl, holo, glare, glaze);
+    face.append(win, nameEl, typeEl, ruleEl, noEl, rarEl, foilWrap, glare, glaze, dim);
 
     const pop = document.createElement("div");
     pop.className = "holo-card-pop";
     appendRigNodes(pop, ART[cardData.id]);
 
-    el.append(face, pop);
+    // 实体卡背面容器（纯 DOM 构建，默认隐藏零额外 GPU 开销）
+    const back = document.createElement("div");
+    back.className = "holo-card-back";
+    back.setAttribute("aria-hidden", "true");
+
+    const backFrame = document.createElement("i");
+    backFrame.className = "holo-back-frame";
+
+    const backHead = document.createElement("div");
+    backHead.className = "holo-back-head";
+    const eyebrow = document.createElement("span");
+    eyebrow.className = "holo-back-eyebrow";
+    eyebrow.textContent = cardData.back.eyebrow;
+    const craftMark = createBackCraftMark();
+    backHead.append(eyebrow, craftMark);
+
+    const backList = document.createElement("div");
+    backList.className = "holo-back-list";
+    cardData.back.items.forEach((item, idx) => {
+      const row = document.createElement("div");
+      row.className = "holo-back-item";
+      const dot = document.createElement("span");
+      dot.className = "holo-back-dot";
+      dot.textContent = String(idx + 1);
+      const copy = document.createElement("div");
+      copy.className = "holo-back-copy";
+      const title = document.createElement("strong");
+      title.className = "holo-back-item-title";
+      title.textContent = item.title;
+      const desc = document.createElement("span");
+      desc.className = "holo-back-item-desc";
+      desc.textContent = item.desc;
+      copy.append(title, desc);
+      row.append(dot, copy);
+      backList.append(row);
+    });
+
+    const backStamp = document.createElement("div");
+    backStamp.className = "holo-back-stamp";
+    backStamp.textContent = cardData.back.stamp;
+
+    back.append(backFrame, backHead, backList, backStamp);
+
+    el.append(face, pop, back);
     return el;
   }
 
@@ -877,19 +1043,19 @@
       dark += `Q${f(peak)} ${f(rand(86.6, 90))} ${f(x)} ${f(rand(91.1, 91.7))}`;
     }
 
+    // 使用纯线性渐变柔和模拟褶皱高光与底边阴影，避免内联 SVG feGaussianBlur 触发每帧重模糊
     packStyle.setProperty(
       "--shine",
       inlineSvgUrl(
-        "<linearGradient id='g' x2='0' y2='1'><stop stop-color='%23fff' stop-opacity='.7'/><stop offset='1' stop-color='%23fff' stop-opacity='0'/></linearGradient>" +
-          "<filter id='b'><feGaussianBlur stdDeviation='.28 .5'/></filter>" +
-          `<g filter='url(%23b)'>${lit}</g>`
+        "<linearGradient id='g' x2='0' y2='1'><stop stop-color='%23fff' stop-opacity='0'/><stop offset='.22' stop-color='%23fff' stop-opacity='.66'/><stop offset='1' stop-color='%23fff' stop-opacity='0'/></linearGradient>" +
+          `<g>${lit}</g>`
       )
     );
     packStyle.setProperty(
       "--shade",
       inlineSvgUrl(
-        "<filter id='b'><feGaussianBlur stdDeviation='.35 .24'/></filter>" +
-          `<path d='${dark}V93.2Z' fill-opacity='.1' filter='url(%23b)'/>`
+        "<linearGradient id='sg' x2='0' y2='1'><stop stop-color='%23000' stop-opacity='0'/><stop offset='.45' stop-color='%23000' stop-opacity='.11'/></linearGradient>" +
+          `<path d='${dark}V93.2Z' fill='url(%23sg)'/>`
       )
     );
   }
@@ -1099,69 +1265,78 @@
     packStyle.setProperty("--sh", clamp(ry * 1.2 + rx * 0.8, -22, 22).toFixed(1));
   }
 
+  // 仅更新纯 GPU 合成变换与透明度变量，彻底避免驱动渐变重绘
   function applyCardFoilVars(faceStyle, rx, ry, alpha) {
     const nx = clamp(ry / 24, -1, 1) * alpha;
     const ny = clamp(rx / 24, -1, 1) * alpha;
-    faceStyle.setProperty("--px", (50 + nx * 50).toFixed(1));
-    faceStyle.setProperty("--py", (50 - ny * 50).toFixed(1));
-    faceStyle.setProperty("--hyp", Math.min(1, Math.hypot(nx, ny)).toFixed(3));
+    faceStyle.setProperty("--fx", (nx * 24).toFixed(2));
+    faceStyle.setProperty("--fy", (-ny * 24).toFixed(2));
+    faceStyle.setProperty("--h", Math.min(1, Math.hypot(nx, ny)).toFixed(3));
+    faceStyle.setProperty("--fa", alpha.toFixed(3));
   }
 
-  // ---------- 彩虹波动光流（35 带，全 createElementNS） ----------
-  const NR = 35;
+  // ---------- 高帧率 Canvas2D 彩虹波动光流（零 SVG feGaussianBlur、零每帧 DOM 重写） ----------
   const CY = 107.5;
-  const SPAN = 1500;
   const TIP = 36;
 
-  function tintHex(hex, k) {
-    return (
-      "#" +
-      [1, 3, 5]
-        .map((i) =>
-          Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + 255 * k)
-            .toString(16)
-            .padStart(2, "0")
-        )
-        .join("")
-    );
+  function hexToRgba(hex, alpha) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return `rgba(${r},${g},${b},${alpha})`;
   }
 
-  function svgEl(tag, attrs = {}) {
-    const node = document.createElementNS(SVG_NS, tag);
-    for (const key in attrs) {
-      node.setAttribute(key, String(attrs[key]));
+  function tintRgbStr(hex, k) {
+    const r = Math.round(parseInt(hex.slice(1, 3), 16) * (1 - k) + 255 * k);
+    const g = Math.round(parseInt(hex.slice(3, 5), 16) * (1 - k) + 255 * k);
+    const b = Math.round(parseInt(hex.slice(5, 7), 16) * (1 - k) + 255 * k);
+    return `${r},${g},${b}`;
+  }
+
+  // 离屏预渲染一颗柔光圆形微尘贴图，避免热循环反复构建 radialGradient
+  function createMoteSprite() {
+    const c = document.createElement("canvas");
+    c.width = 24;
+    c.height = 24;
+    const gctx = c.getContext("2d");
+    if (gctx) {
+      const gr = gctx.createRadialGradient(12, 12, 0, 12, 12, 12);
+      gr.addColorStop(0, "rgba(255,255,255,1)");
+      gr.addColorStop(0.4, "rgba(255,255,255,0.55)");
+      gr.addColorStop(1, "rgba(255,255,255,0)");
+      gctx.fillStyle = gr;
+      gctx.fillRect(0, 0, 24, 24);
     }
-    return node;
+    return c;
   }
 
   class RainbowFlow {
-    constructor(raysSvgEl, { handheld = false, reduce = false } = {}) {
-      this.rays = raysSvgEl;
+    constructor({ handheld = false, reduce = false } = {}) {
       this.handheld = handheld;
       this.reduce = reduce;
-      this.step = handheld ? 3.5 : 2.5;
+      this.nr = handheld ? 20 : 28;
+      this.step = handheld ? 5.2 : 3.8;
       this.lines = [];
       this.ribbons = [];
       this.motes = [];
-      this.bandEls = [];
-      this.edgeEls = [];
-      this.stops = [];
-      this.fadeTargets = [];
       this.reach = 0;
       this.drained = false;
       this.Y0 = 62.5;
       this.R0 = 45;
+      this.moteSprite = createMoteSprite();
+      this.activeIndices = [];
     }
 
     sprout(pw, ph, vw, vh) {
       const k0 = rand(0, 7) | 0;
       const u = Math.max(pw, 120) / 100;
+      const nr = this.nr;
       this.drained = false;
       this.Y0 = 62.5 + ((TEAR_CONSTANTS.Y_MAX - TEAR_CONSTANTS.TEAR) / 100) * (ph / u);
       this.R0 = CY - this.Y0;
 
-      this.lines = Array.from({ length: NR + 1 }, (_, j) => {
-        const ox = 3 + (94 * j) / NR;
+      this.lines = Array.from({ length: nr + 1 }, (_, j) => {
+        const ox = 3 + (94 * j) / nr;
         const x = 50 + ((ox - 50) * this.R0) / 45;
         const a = Math.atan2(x - 50, this.R0) + rand(-0.012, 0.012);
         return {
@@ -1171,127 +1346,60 @@
           uy: -Math.cos(a),
           ph: j * 0.35 + rand(-0.1, 0.1),
           r: Math.hypot(x - 50, this.R0),
+          ptsX: new Float32Array(64),
+          ptsY: new Float32Array(64),
+          ptCount: 0,
+          i0: 0,
         };
       });
 
-      this.ribbons = Array.from({ length: NR }, (_, j) => {
+      this.ribbons = Array.from({ length: nr }, (_, j) => {
         const r = (this.lines[j].r + this.lines[j + 1].r) / 2;
+        const color = BANDS[(j + k0) % 7];
         return {
           mx: (this.lines[j].ox + this.lines[j + 1].ox) / 2,
           gx: (this.lines[j].x + this.lines[j + 1].x) / 2,
+          ux: (this.lines[j].ux + this.lines[j + 1].ux) / 2,
+          uy: (this.lines[j].uy + this.lines[j + 1].uy) / 2,
           r,
           L: 0,
-          c: BANDS[(j + k0) % 7],
+          c: color,
+          tintRgb: tintRgbStr(color, 0.65),
+          baseRgba0: hexToRgba(color, 0),
+          baseRgbaStrong: hexToRgba(color, 0.92),
+          glowRgba: hexToRgba(color, 0.24),
           on: false,
           len: 0,
           g: new Spring(0, 0.4, this.reduce ? 0 : 0.3),
         };
       });
 
-      const { Y0, R0, handheld } = this;
-      const defs = svgEl("defs");
+      this.motes = Array.from({ length: this.handheld ? 7 : 10 }, () => ({
+        j: -1,
+        u: Math.random(),
+        v: rand(0.2, 0.8),
+        sp: rand(0.3, 0.5),
+        r: rand(1.6, 3),
+      }));
 
-      const moteGrad = svgEl("radialGradient", { id: "holoStudioMote" });
-      moteGrad.append(
-        svgEl("stop", { offset: ".2", "stop-color": "#fff" }),
-        svgEl("stop", { offset: ".45", "stop-color": "#fff", "stop-opacity": ".55" }),
-        svgEl("stop", { offset: "1", "stop-color": "#fff", "stop-opacity": "0" })
-      );
-      defs.append(moteGrad);
-
-      this.ribbons.forEach((b, j) => {
-        const ux = (this.lines[j].ux + this.lines[j + 1].ux) / 2;
-        const uy = (this.lines[j].uy + this.lines[j + 1].uy) / 2;
-        const hot = 26 + Y0 - 62.5;
-        const grad = svgEl("linearGradient", {
-          id: `holoStudioBand${j}`,
-          gradientUnits: "userSpaceOnUse",
-          x1: b.gx.toFixed(2),
-          y1: Y0.toFixed(2),
-          x2: (b.gx + ux * hot).toFixed(2),
-          y2: (Y0 + uy * hot).toFixed(2),
-        });
-        grad.append(
-          svgEl("stop", { "stop-color": tintHex(b.c, 0.7) }),
-          svgEl("stop", { offset: "1", "stop-color": b.c })
-        );
-        defs.append(grad);
-      });
-
-      const fadeGrad = svgEl("radialGradient", {
-        id: "holoStudioFadeG",
-        gradientUnits: "userSpaceOnUse",
-        cx: "50",
-        cy: (Y0 + R0).toFixed(2),
-        r: String(SPAN),
-      });
-      this.stops = [
-        svgEl("stop", { "stop-color": "#fff", "stop-opacity": "0" }),
-        svgEl("stop", { "stop-color": "#fff" }),
-        svgEl("stop", { "stop-color": "#fff" }),
-        svgEl("stop", { "stop-color": "#fff", "stop-opacity": "0" }),
-      ];
-      fadeGrad.append(...this.stops);
-
-      const fadeMask = svgEl("mask", { id: "holoStudioFade", maskUnits: "userSpaceOnUse" });
-      const fadeRect = svgEl("rect", { fill: "url(#holoStudioFadeG)" });
-      fadeMask.append(fadeRect);
-
-      const bloomFilter = svgEl("filter", { id: "holoStudioBloom", filterUnits: "userSpaceOnUse" });
-      bloomFilter.append(svgEl("feGaussianBlur", { stdDeviation: "2.4" }));
-      const merge = svgEl("feMerge");
-      merge.append(svgEl("feMergeNode"), svgEl("feMergeNode", { in: "SourceGraphic" }));
-      bloomFilter.append(merge);
-
-      defs.append(fadeGrad, fadeMask, bloomFilter);
-
-      const outerGroup = svgEl("g", handheld ? {} : { filter: "url(#holoStudioBloom)" });
-      const maskGroup = svgEl("g", handheld ? {} : { mask: "url(#holoStudioFade)" });
-
-      this.bandEls = this.ribbons.map((_, j) => {
-        const p = svgEl("path", { fill: `url(#holoStudioBand${j})` });
-        maskGroup.append(p);
-        return p;
-      });
-
-      this.edgeEls = [];
-      if (!handheld) {
-        const edgeWrap = svgEl("g", { fill: "none", stroke: "#fff", "stroke-opacity": ".7", "stroke-width": ".4" });
-        for (let j = 0; j < NR + 1; j += 1) {
-          const p = svgEl("path");
-          edgeWrap.append(p);
-          this.edgeEls.push(p);
-        }
-        maskGroup.append(edgeWrap);
-      }
-
-      this.motes = Array.from({ length: 10 }, () => {
-        const el = svgEl("circle", { fill: "url(#holoStudioMote)" });
-        maskGroup.append(el);
-        return { el, j: -1, u: Math.random(), v: rand(0.2, 0.8), sp: rand(0.3, 0.5), r: rand(1.6, 3) };
-      });
-
-      outerGroup.append(maskGroup);
-      this.rays.replaceChildren(defs, outerGroup);
-      this.fadeTargets = [fadeMask, fadeRect, bloomFilter];
       this.fit(pw, ph, vw, vh);
     }
 
     fit(pw, ph, vw, vh) {
       const u = Math.max(pw, 120) / 100;
       const room = 2.5 + (vh / 2 - ph * (0.5 - TEAR_CONSTANTS.TEAR / 100)) / u;
-      const w = Math.min(vw / 2 / u, room * 1.2 + 60) + 20;
       this.reach = this.reduce ? 45 + room * 0.6 : (45 + room) * Math.hypot(47 / 45, 1) + TIP + 20;
       for (const b of this.ribbons) b.L = this.reach - b.r;
-      const box = { x: 50 - w, y: 32.5 - room, width: 2 * w, height: room + 60 };
-      for (const el of this.fadeTargets) {
-        for (const k in box) el.setAttribute(k, box[k].toFixed(1));
-      }
     }
 
-    pour({ dt, t, openedAt, state, tear, anchor, pw, ph, vw, vh }) {
+    pourAndDraw({ rainbowCanvas, dpr, dt, t, openedAt, state, tear, anchor, px, pw, ph, vw, vh, glowAlpha }) {
+      const ctx = rainbowCanvas?.getContext("2d");
+      if (!ctx) return false;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, rainbowCanvas.width, rainbowCanvas.height);
+
       const { reduce, handheld, lines, ribbons, step: STEP, Y0, R0, reach } = this;
-      if (!ribbons.length) return;
+      if (!ribbons.length || glowAlpha <= 0.003) return false;
 
       const pVal = typeof tear.p === "number" ? tear.p : tear.p.x;
       const ft = reduce ? 0 : t;
@@ -1315,72 +1423,137 @@
         b.len = b.L * Math.max(0, b.g.x) + far - reach;
       }
 
-      if (!handheld && this.stops.length === 4) {
-        [tail - 16, tail, far - soft, far].forEach((o, i) => {
-          this.stops[i].setAttribute("offset", clamp(Math.min(o, far) / SPAN, 0, 1).toFixed(4));
-        });
-      }
-
-      const at = (j, d) => {
-        const e = lines[j];
-        const k = Math.min(1, d / 90);
-        const w = (0.4 + 2 * k) * Math.sin(((d - carry) / 22 - ft * 1.4) * 2 * Math.PI + e.ph) + sway * k;
-        return [e.x + e.ux * d - e.uy * w, Y0 + e.uy * d + e.ux * w];
-      };
-
-      const lead = handheld ? 0 : 20;
+      const lead = handheld ? 0 : 16;
       const side = vw / 2 / u + 14;
-      const fix = (v) => Math.round(v * 20) / 20;
 
-      const edges = lines.map((e, j) => {
+      // 预计算每条导引线的波形轨迹点并复用 TypedArray，零垃圾回收压力
+      for (let j = 0; j < lines.length; j += 1) {
+        const e = lines[j];
         const stop = Math.min((Y0 - roof) / -e.uy, (side - Math.abs(e.x - 50)) / Math.abs(e.ux)) + 24;
-        const len = Math.min(Math.max(ribbons[j - 1]?.len || 0, ribbons[j]?.len || 0), stop);
+        const leftLen = j > 0 ? ribbons[j - 1].len : 0;
+        const rightLen = j < ribbons.length ? ribbons[j].len : 0;
+        const len = Math.min(Math.max(leftLen, rightLen), stop);
         const i0 = Math.max(0, Math.floor((tail - lead - e.r) / STEP));
-        const pts = [];
+        e.i0 = i0;
+        let count = 0;
         if (len > i0 * STEP) {
           for (let i = i0; ; i += 1) {
             const d = Math.min(i * STEP, len);
-            const [x, y] = at(j, d);
-            pts.push(`${fix(x)} ${fix(y)}`);
+            const k = Math.min(1, d / 90);
+            const w = (0.4 + 2 * k) * Math.sin(((d - carry) / 22 - ft * 1.4) * 2 * Math.PI + e.ph) + sway * k;
+            if (count >= e.ptsX.length) {
+              const nx = new Float32Array(e.ptsX.length * 2);
+              const ny = new Float32Array(e.ptsY.length * 2);
+              nx.set(e.ptsX);
+              ny.set(e.ptsY);
+              e.ptsX = nx;
+              e.ptsY = ny;
+            }
+            e.ptsX[count] = e.x + e.ux * d - e.uy * w;
+            e.ptsY[count] = Y0 + e.uy * d + e.ux * w;
+            count += 1;
             if (d >= len) break;
           }
         }
-        return { i0, pts };
-      });
-
-      const upto = (e, len) => e.pts.slice(0, Math.max(0, Math.ceil(len / STEP) - e.i0 + 1));
-      ribbons.forEach((b, j) => {
-        const A = upto(edges[j], b.len);
-        const B = upto(edges[j + 1], b.len);
-        this.bandEls[j].setAttribute("d", A.length > 1 && B.length > 1 ? `M${A.join("L")}L${B.slice().reverse().join("L")}Z` : "");
-      });
-      this.edgeEls.forEach((el, j) => {
-        el.setAttribute("d", edges[j].pts.length > 1 ? `M${edges[j].pts.join("L")}` : "");
-      });
-
-      this.drained = go && s > 0.9;
-
-      const out = ribbons.flatMap((b, j) => (b.on ? [j] : []));
-      for (const m of this.motes) {
-        if (!reduce) m.u += dt * m.sp;
-        if (m.u > 1 || !ribbons[m.j]?.on) {
-          if (m.u > 1) m.u -= 1;
-          if (!out.length) {
-            m.el.setAttribute("opacity", "0");
-            continue;
-          }
-          m.j = out[rand(0, out.length) | 0];
-        }
-        const len = ribbons[m.j].len;
-        const d0 = Math.max(0, tail - lines[m.j].r);
-        const d = d0 + m.u * (len - d0);
-        const [x1, y1] = at(m.j, d);
-        const [x2, y2] = at(m.j + 1, d);
-        m.el.setAttribute("cx", (x1 + (x2 - x1) * m.v).toFixed(2));
-        m.el.setAttribute("cy", (y1 + (y2 - y1) * m.v).toFixed(2));
-        m.el.setAttribute("r", (m.r * (0.6 + m.u * 0.7)).toFixed(2));
-        m.el.setAttribute("opacity", (Math.sin(Math.PI * m.u) * Math.min(1, len / 20)).toFixed(2));
+        e.ptCount = count;
       }
+
+      // 映射到卡袋顶口中心并随卡片袋轻度旋转，在卡片后方层柔和喷涌（无硬直边裁切）
+      const mouthY = ph * (TEAR_CONSTANTS.TEAR / 100 - 0.5);
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, (vw / 2 + px) * dpr, (vh / 2 + anchor.y) * dpr);
+      ctx.rotate(a);
+      ctx.translate(0, mouthY);
+      ctx.scale(u, u);
+      ctx.translate(-50, -62.5);
+
+      ctx.globalAlpha = glowAlpha;
+      ctx.lineJoin = "round";
+      for (let j = 0; j < ribbons.length; j += 1) {
+        const b = ribbons[j];
+        const eA = lines[j];
+        const eB = lines[j + 1];
+        const nA = Math.min(eA.ptCount, Math.max(0, Math.ceil(b.len / STEP) - eA.i0 + 1));
+        const nB = Math.min(eB.ptCount, Math.max(0, Math.ceil(b.len / STEP) - eB.i0 + 1));
+        if (nA < 2 || nB < 2) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(eA.ptsX[0], eA.ptsY[0]);
+        for (let k = 1; k < nA; k += 1) ctx.lineTo(eA.ptsX[k], eA.ptsY[k]);
+        for (let k = nB - 1; k >= 0; k -= 1) ctx.lineTo(eB.ptsX[k], eB.ptsY[k]);
+        ctx.closePath();
+
+        // 先画一圈极轻外溢柔光模拟 Bloom，避免生硬边缘
+        const startDist = Math.max(0, tail - b.r - lead);
+        const endDist = Math.max(startDist + 10, b.len);
+        const x1 = b.gx + b.ux * startDist;
+        const y1 = Y0 + b.uy * startDist;
+        const x2 = b.gx + b.ux * endDist;
+        const y2 = Y0 + b.uy * endDist;
+        const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+        grad.addColorStop(0, `rgba(${b.tintRgb},0)`);
+        grad.addColorStop(0.18, `rgba(${b.tintRgb},0.9)`);
+        grad.addColorStop(0.7, b.baseRgbaStrong);
+        grad.addColorStop(1, b.baseRgba0);
+
+        ctx.strokeStyle = b.glowRgba;
+        ctx.lineWidth = 4.2;
+        ctx.stroke();
+
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      if (!handheld) {
+        ctx.strokeStyle = "rgba(255,255,255,0.46)";
+        ctx.lineWidth = 0.36;
+        ctx.beginPath();
+        for (let j = 0; j < lines.length; j += 1) {
+          const e = lines[j];
+          if (e.ptCount < 2) continue;
+          ctx.moveTo(e.ptsX[0], e.ptsY[0]);
+          for (let k = 1; k < e.ptCount; k += 1) ctx.lineTo(e.ptsX[k], e.ptsY[k]);
+        }
+        ctx.stroke();
+      }
+
+      // 飘浮发光微尘（使用预渲染离屏贴图）
+      const act = this.activeIndices;
+      act.length = 0;
+      for (let j = 0; j < ribbons.length; j += 1) {
+        if (ribbons[j].on) act.push(j);
+      }
+      if (act.length) {
+        for (const m of this.motes) {
+          if (!reduce) m.u += dt * m.sp;
+          if (m.u > 1 || m.j < 0 || !ribbons[m.j]?.on) {
+            if (m.u > 1) m.u -= 1;
+            m.j = act[(Math.random() * act.length) | 0];
+          }
+          const len = ribbons[m.j].len;
+          const d0 = Math.max(0, tail - lines[m.j].r);
+          if (len <= d0) continue;
+          const d = d0 + m.u * (len - d0);
+          const e1 = lines[m.j];
+          const e2 = lines[m.j + 1];
+          const k = Math.min(1, d / 90);
+          const w1 = (0.4 + 2 * k) * Math.sin(((d - carry) / 22 - ft * 1.4) * 2 * Math.PI + e1.ph) + sway * k;
+          const w2 = (0.4 + 2 * k) * Math.sin(((d - carry) / 22 - ft * 1.4) * 2 * Math.PI + e2.ph) + sway * k;
+          const mx1 = e1.x + e1.ux * d - e1.uy * w1;
+          const my1 = Y0 + e1.uy * d + e1.ux * w1;
+          const mx2 = e2.x + e2.ux * d - e2.uy * w2;
+          const my2 = Y0 + e2.uy * d + e2.ux * w2;
+          const cx = mx1 + (mx2 - mx1) * m.v;
+          const cy = my1 + (my2 - my1) * m.v;
+          const rad = m.r * (0.65 + m.u * 0.7);
+          ctx.globalAlpha = glowAlpha * Math.sin(Math.PI * m.u) * Math.min(1, len / 20);
+          ctx.drawImage(this.moteSprite, cx - rad, cy - rad, rad * 2, rad * 2);
+        }
+      }
+
+      ctx.restore();
+      this.drained = go && s > 0.9;
+      return true;
     }
 
     getGrowthSprings() {
@@ -1516,14 +1689,14 @@
     const hit = document.getElementById("holoHit");
     const ground = document.getElementById("holoGround");
     const flow = document.getElementById("holoFlow");
-    const rays = document.getElementById("holoRays");
+    const rainbowCanvas = document.getElementById("holoRainbowCanvas");
     const fx = document.getElementById("holoConfettiCanvas");
     const orb = pack?.querySelector(".holo-orb");
     const seriesEl = pack?.querySelector(".holo-pack-series");
     const replayBtn = document.getElementById("holoReplayBtn");
     const captionEl = document.getElementById("holoCaption");
 
-    if (!modal || !stageEl || !scene || !pack || !flap || !hit || !ground || !flow || !rays || !fx || !orb) {
+    if (!modal || !stageEl || !scene || !pack || !flap || !hit || !ground || !fx || !orb) {
       return null;
     }
 
@@ -1541,7 +1714,8 @@
 
     let reduce = reduceQuery.matches;
     let handheld = handheldQuery.matches;
-    const K = handheld ? 8 : 12;
+    // 精简卷曲撕条分片数：触屏 4 片、桌面 6 片，降低每帧 clip-path 与合成开销
+    const K = handheld ? 4 : 6;
 
     const P = createPose({ x: 0, y: 0, rx: 0, ry: 0, rz: 0 }, 0.7, 0.28);
     const eye = createPose({ x: 0, y: 0 }, 0.18, 0.3);
@@ -1557,7 +1731,7 @@
     const glow = new Spring(0, 0.5);
 
     const sound = createSoundEngine(handheld);
-    const rainbow = new RainbowFlow(rays, { handheld, reduce });
+    const rainbow = new RainbowFlow({ handheld, reduce });
     const confetti = new ConfettiSystem(fx, { handheld, colors: [...BANDS, "#fff"] });
 
     let anchor = { y: 0, rz: 0, rx: 0, ry: 0, sq: 0 };
@@ -1568,13 +1742,18 @@
     let skinIdx = -1;
     let state = "enter";
     let settleTimer = null;
+    let enterAt = 0;
     let jag = null;
+    let maxTearY = 14;
     let fall = null;
     let fly = null;
     let drag = null;
     let wasDrag = false;
     let cards = [];
+    // 页面会话内仅记录每张卡首次硬币快旋触发状态，重温撕包时清空
+    const coinFlippedIds = new Set();
     let focusedIndex = -1;
+    let leavingIndex = -1;
     let spreadAt = 0;
     let t = 0;
     let last = performance.now();
@@ -1583,11 +1762,38 @@
     let nudgeAt = 4.6;
     let calm = false;
     let idleSince = 0;
+    let rainbowCleared = true;
+    // 统一在 resize 与初始化阶段缓存尺寸，彻底杜绝 rAF 热循环同步回流
+    let VW = window.innerWidth || 390;
+    let VH = window.innerHeight || 664;
     let PW = 260;
     let PH = 376;
+    let CW = 210;
+    let CH = 294;
     let rims = [];
     let plies = [];
+    let allSprings = [];
+    let lastPackShaderRx = 999;
+    let lastPackShaderRy = 999;
+    let lastTapAt = 0;
     let rafId = null;
+
+    function rebuildSprings() {
+      allSprings = [
+        ...Object.values(P),
+        ...Object.values(eye),
+        tear.p,
+        tear.th,
+        tear.ph,
+        squeeze,
+        glow,
+        ...rainbow.getGrowthSprings(),
+      ];
+      for (let i = 0; i < cards.length; i += 1) {
+        const vals = Object.values(cards[i].p);
+        for (let j = 0; j < vals.length; j += 1) allSprings.push(vals[j]);
+      }
+    }
 
     function syncCaption(text) {
       if (captionEl) captionEl.textContent = text;
@@ -1606,18 +1812,27 @@
     }
 
     function measure() {
+      VW = window.innerWidth || 390;
+      VH = window.innerHeight || 664;
       PW = pack.offsetWidth || 260;
       PH = pack.offsetHeight || 376;
-      confetti.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
+      CW = PW * 0.84;
+      CH = CW * 1.4;
+      confetti.resize(VW, VH, window.devicePixelRatio);
+      if (rainbowCanvas) {
+        rainbowCanvas.width = Math.round(VW * confetti.dpr);
+        rainbowCanvas.height = Math.round(VH * confetti.dpr);
+        rainbowCleared = true;
+      }
     }
 
     function fanOf(c) {
       return computeFanPose({
         slot: c.slot,
         count: cards.length,
-        cardWidth: c.el.offsetWidth || 210,
-        vw: window.innerWidth,
-        vh: window.innerHeight,
+        cardWidth: CW,
+        vw: VW,
+        vh: VH,
       });
     }
 
@@ -1642,6 +1857,8 @@
       cards.forEach((c) => c.el.remove());
       cards = [];
       focusedIndex = -1;
+      leavingIndex = -1;
+      rebuildSprings();
     }
 
     function wakeLoop() {
@@ -1653,29 +1870,138 @@
       }
     }
 
-    function setFocusedCard(index) {
-      focusedIndex = index;
-      cards.forEach((c, idx) => {
-        const isFocus = idx === focusedIndex;
-        c.focused = isFocus;
-        c.el.setAttribute("aria-pressed", String(isFocus));
-      });
-      if (focusedIndex !== -1) {
-        sound.lift(focusedIndex);
-        syncCaption(cards[focusedIndex].d.caption);
+    function computeCoinSpinDeg(spin, curTime) {
+      const u = clamp((curTime - spin.start) / spin.dur, 0, 1);
+      const ease = 1 - Math.pow(1 - u, 3.8);
+      return spin.from + (spin.to - spin.from) * ease;
+    }
+
+    // 中途打断硬币快旋时归一化到 [-180, 180) 最短路径，绝不倒转多圈鬼畜
+    function interruptCardSpin(c, curTime) {
+      c.peek = null;
+      if (c.coinSpin) {
+        const curDeg = computeCoinSpinDeg(c.coinSpin, curTime);
+        const norm = ((curDeg % 360) + 540) % 360 - 180;
+        c.coinSpin = null;
+        c.p.flip.set(0.42, 0.14);
+        c.p.flip.x = norm;
+        c.p.flip.v = 0;
+      }
+    }
+
+    function updateCardCaptionAndA11y() {
+      for (let i = 0; i < cards.length; i += 1) {
+        const c = cards[i];
+        const summary = c.flipped
+          ? `${c.d.name}背面保障：${c.d.back.items.map((it) => `${it.title}，${it.desc}`).join("；")}。轻点翻回正面。`
+          : `${c.d.name}，${c.d.caption}${i === focusedIndex ? "。轻点卡面可翻看背面。" : ""}`;
+        c.el.setAttribute("aria-label", summary);
+      }
+      if (focusedIndex !== -1 && cards[focusedIndex]) {
+        const cur = cards[focusedIndex];
+        if (cur.flipped) {
+          syncCaption("背面保障 · 轻点翻回正面，点空白处收起");
+        } else if (!coinFlippedIds.has(cur.d.id)) {
+          syncCaption(`${cur.d.caption} · 轻点卡片旋翻背面`);
+        } else {
+          syncCaption(`${cur.d.caption} · 轻点翻看背面`);
+        }
       } else {
         syncCaption(DEFAULT_CAPTION);
       }
+    }
+
+    // 切位瞬间一次性锁定稳定层级与暗化遮罩，严禁在切位飞行中途反复跳变 z-index 或写父级 opacity
+    function syncStableFocusLayers() {
+      const tall = VH > VW * 1.15 || VW < 560;
+      const anyFocus = focusedIndex !== -1;
+      for (let idx = 0; idx < cards.length; idx += 1) {
+        const c = cards[idx];
+        const isFocus = idx === focusedIndex;
+        const isLeaving = idx === leavingIndex;
+        c.focused = isFocus;
+        c.el.setAttribute("aria-pressed", String(isFocus));
+        c.el.classList.toggle("is-focused", isFocus);
+        c.el.classList.toggle("is-dimmed", anyFocus && !isFocus);
+        const baseZ = c.phase === "orbit" || tall ? String(c.rank) : String(c.i + 1);
+        const nextZ = isFocus ? "20" : isLeaving ? "12" : baseZ;
+        if (nextZ !== c.lastZ) {
+          c.lastZ = nextZ;
+          c.el.style.zIndex = nextZ;
+        }
+      }
+    }
+
+    function setFocusedCard(index) {
+      const prev = focusedIndex;
+      focusedIndex = index;
+      leavingIndex = prev !== -1 && prev !== index ? prev : -1;
+      for (let i = 0; i < cards.length; i += 1) {
+        const c = cards[i];
+        c.until = -1;
+        interruptCardSpin(c, t);
+        c.flipped = false;
+        if (c.phase === "spread") {
+          for (const k in c.p) {
+            if (k === "flip") c.p[k].set(0.42, 0.14);
+            else c.p[k].set(0.36, 0.16);
+          }
+          c.p.flip.to = 0;
+        }
+      }
+      // 尚未翻过面的卡片首次进 C 位后，安排一次克制的轻掀微晃邀请
+      if (focusedIndex !== -1 && cards[focusedIndex] && !reduce && !coinFlippedIds.has(cards[focusedIndex].d.id)) {
+        cards[focusedIndex].peek = { start: t + 0.28, dur: 0.54, peak: 15 };
+      }
+      syncStableFocusLayers();
+      if (focusedIndex !== -1) {
+        sound.lift(focusedIndex);
+      }
+      updateCardCaptionAndA11y();
+      wakeLoop();
+    }
+
+    function toggleCardFlip(index) {
+      const c = cards[index];
+      if (!c || c.phase !== "spread") return;
+      c.peek = null;
+      if (c.coinSpin) {
+        // 硬币快旋中途被点击打断，直接归回到正面最短路径
+        interruptCardSpin(c, t);
+        c.flipped = false;
+        c.p.flip.to = 0;
+        sound.flip(false);
+      } else {
+        c.flipped = !c.flipped;
+        if (c.flipped && !reduce && !coinFlippedIds.has(c.d.id)) {
+          // 每张卡仅首次从正面翻往背面触发 900° 硬币快旋定格
+          coinFlippedIds.add(c.d.id);
+          const startDeg = ((c.p.flip.x % 360) + 540) % 360 - 180;
+          c.coinSpin = { start: t, dur: 0.82, from: startDeg, to: 900 };
+          c.p.flip.x = startDeg;
+          c.p.flip.to = 180;
+          c.p.flip.v = 0;
+          sound.coinFlip();
+        } else {
+          c.coinSpin = null;
+          c.p.flip.set(0.42, 0.14);
+          c.p.flip.to = c.flipped ? 180 : 0;
+          sound.flip(c.flipped);
+        }
+      }
+      vibrateLight(10);
+      updateCardCaptionAndA11y();
       wakeLoop();
     }
 
     function spawnCards({ immediate = false } = {}) {
       clearCards();
-      const maxTearY = jag ? Math.max(...jag.map((q) => q[1])) : 14;
+      maxTearY = jag ? Math.max(...jag.map((q) => q[1])) : 14;
 
       cards = CARD_DATA.map((d, i) => {
         const el = buildCardElement(d);
         el.style.zIndex = String(CARD_DATA.length - i);
+        if (!immediate) el.classList.add("is-flying");
         scene.append(el);
 
         const c = {
@@ -1689,6 +2015,11 @@
           phase: immediate ? "spread" : "in",
           hover: false,
           focused: false,
+          flipped: false,
+          flipVis: false,
+          backShown: false,
+          coinSpin: null,
+          peek: null,
           until: -1,
           hx: 0.5,
           hy: 0.5,
@@ -1697,6 +2028,11 @@
           up: false,
           landAt: immediate ? t - 1 : -10,
           rank: i + 1,
+          lastZ: String(CARD_DATA.length - i),
+          lastOp: "1",
+          lastFoilRx: 999,
+          lastFoilRy: 999,
+          lastFoilA: -1,
           f: null,
           p: null,
         };
@@ -1710,10 +2046,12 @@
             ry: 0,
             rz: immediate ? c.f.rz : P.rz.x,
             s: immediate ? c.f.s : 0.94,
+            flip: 0,
           },
           0.55,
           0.22
         );
+        c.p.flip.set(0.42, 0.14);
 
         if (immediate) {
           el.classList.add("is-out");
@@ -1749,12 +2087,25 @@
           wakeLoop();
         });
 
+        const endCardTouch = (e) => {
+          if (e.pointerType !== "mouse" && c.until > t) {
+            c.until = t + 0.16;
+            wakeLoop();
+          }
+        };
+        el.addEventListener("pointerup", endCardTouch);
+        el.addEventListener("pointercancel", endCardTouch);
+
         el.addEventListener("click", (e) => {
           e.stopPropagation();
           if (state !== "spread") return;
           sound.wake();
-          setFocusedCard(focusedIndex === i ? -1 : i);
-          vibrateLight(8);
+          if (focusedIndex === i) {
+            toggleCardFlip(i);
+          } else {
+            setFocusedCard(i);
+            vibrateLight(8);
+          }
         });
 
         el.addEventListener("focus", () => {
@@ -1771,17 +2122,28 @@
 
       // 确保卡 3（Nova）排在 DOM 末尾获得最高自然叠放层级
       cards.forEach((c) => scene.append(c.el));
+      rebuildSprings();
     }
 
     function enterPack({ rotateSkin = false } = {}) {
       window.clearTimeout(settleTimer);
       reduce = reduceQuery.matches;
       handheld = handheldQuery.matches;
+      if (rotateSkin) coinFlippedIds.clear();
       clearCards();
       confetti.clear();
+      if (rainbowCanvas && !rainbowCleared) {
+        const rctx = rainbowCanvas.getContext("2d");
+        rctx?.setTransform(1, 0, 0, 1, 0, 0);
+        rctx?.clearRect(0, 0, rainbowCanvas.width, rainbowCanvas.height);
+        rainbowCleared = true;
+      }
       syncChromeForPhase("pack");
 
       state = "enter";
+      enterAt = t;
+      lastPackShaderRx = 999;
+      lastPackShaderRy = 999;
       skinIdx = rotateSkin ? (skinIdx + 1) % SKINS.length : 0;
       const chosen = SKINS[skinIdx];
       if (seriesEl) seriesEl.textContent = chosen[0];
@@ -1790,6 +2152,7 @@
 
       const generated = generateTearPath();
       jag = generated.jag;
+      maxTearY = Math.max(...jag.map((q) => q[1]));
       tear.roll = generated.roll;
 
       for (const s of bodyEls) s.style.clipPath = "";
@@ -1806,13 +2169,16 @@
       }
 
       flap.className = "holo-flap";
+      flap.style.display = "";
       flap.style.transform = "";
-      rays.style.cssText = "";
-      pack.style.visibility = flow.style.visibility = "";
+      pack.style.display = "";
+      pack.style.visibility = "";
+      if (flow) flow.style.display = "none";
       pack.classList.remove("is-held", "is-hurt", "is-tug");
       scene.classList.remove("is-flat");
 
-      rainbow.sprout(PW, PH, window.innerWidth, window.innerHeight);
+      rainbow.sprout(PW, PH, VW, VH);
+      rebuildSprings();
       if (!reduce) {
         confetti.load();
         sound.arrive();
@@ -1827,10 +2193,10 @@
       for (const s of [tear.p, tear.th, tear.ph, squeeze, glow, ...Object.values(P)]) {
         s.x = s.to = s.v = 0;
       }
-      for (const s of Object.values(P)) s.set(0.7, 0.28);
+      for (const s of Object.values(P)) s.set(0.52, 0.24);
 
       if (!reduce) {
-        P.x.x = window.innerWidth * 0.62;
+        P.x.x = VW * 0.62;
         P.y.x = -50;
         P.ry.x = -200;
         P.rz.x = 16;
@@ -1838,7 +2204,7 @@
 
       settleTimer = window.setTimeout(() => {
         if (active && state === "enter") state = "idle";
-      }, reduce ? 0 : 950);
+      }, reduce ? 0 : 750);
 
       wakeLoop();
     }
@@ -1847,9 +2213,17 @@
       window.clearTimeout(settleTimer);
       reduce = reduceQuery.matches;
       confetti.clear();
+      if (rainbowCanvas && !rainbowCleared) {
+        const rctx = rainbowCanvas.getContext("2d");
+        rctx?.setTransform(1, 0, 0, 1, 0, 0);
+        rctx?.clearRect(0, 0, rainbowCanvas.width, rainbowCanvas.height);
+        rainbowCleared = true;
+      }
+      pack.style.display = "none";
       pack.style.visibility = "hidden";
-      flow.style.visibility = "hidden";
+      if (flow) flow.style.display = "none";
       flap.className = "holo-flap";
+      flap.style.display = "none";
       ground.style.opacity = "0";
       hit.disabled = true;
       scene.classList.add("is-flat");
@@ -1905,14 +2279,17 @@
       P.rx.to = P.ry.to = 0;
 
       if (reduce) {
-        pack.style.visibility = flow.style.visibility = "hidden";
+        pack.style.display = "none";
+        pack.style.visibility = "hidden";
+        if (flow) flow.style.display = "none";
         flap.className = "holo-flap";
+        flap.style.display = "none";
       } else {
         fly = {
           x: 0,
           y: 0,
-          vx: tear.dir * 240,
-          vy: -1900,
+          vx: tear.dir * 260,
+          vy: -2050,
           th: tear.th.x,
           vth: 520,
           ph: tear.ph.x,
@@ -1920,7 +2297,7 @@
         };
         P.y.v += 320;
         P.rz.v -= tear.dir * 40;
-        confetti.burst({ jag, vw: window.innerWidth, yAtFn: (x) => yAtTear(jag, x) });
+        confetti.burst({ vw: VW, yAtFn: (x) => yAtTear(jag, x) });
       }
 
       spawnCards({ immediate: reduce });
@@ -1961,7 +2338,7 @@
 
     function orbitCard(c) {
       const p = c.p;
-      const pose = computeOrbitPose({ card: c, t, vw: window.innerWidth, vh: window.innerHeight });
+      const pose = computeOrbitPose({ card: c, t, vw: VW, vh: VH });
       p.x.x = pose.x;
       p.y.x = pose.y;
       p.z.x = pose.z;
@@ -1970,8 +2347,13 @@
       p.rx.x = pose.rx;
       if (pose.done) {
         c.phase = "spread";
+        // 卡片落位后移除飞行期冻结类，采用利落弹簧参数并平滑点亮全息光膜
+        c.el.classList.remove("is-flying");
         c.el.classList.add("is-out");
-        for (const k in p) p[k].set(0.5, 0.22);
+        for (const k in p) {
+          if (k === "flip") p[k].set(0.42, 0.14);
+          else p[k].set(0.36, 0.16);
+        }
         sound.land(c.d.id, c.slot);
       }
     }
@@ -1982,7 +2364,7 @@
         return;
       }
 
-      if (handheld && now - last < (calm ? 30 : 14)) {
+      if (handheld && calm && now - last < 28) {
         rafId = window.requestAnimationFrame(frame);
         return;
       }
@@ -1991,8 +2373,14 @@
       last = now;
       t += dt;
 
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      // 卡袋入场到后半段（220ms 后）提前放开接管，防止心急用户第一划扑空
+      if (state === "enter" && !reduce && t - enterAt >= 0.22) {
+        window.clearTimeout(settleTimer);
+        state = "idle";
+      }
+
+      const vw = VW;
+      const vh = VH;
       const motion = reduce ? 0 : 1;
       const held = pack.classList.contains("is-held");
       const tug =
@@ -2017,14 +2405,12 @@
           if (tear.p.to) tear.th.v += 120;
           nudgeAt = t + rand(4, 7);
         }
-      }
 
-      if (t > blinkAt) {
-        blinkAt = t + rand(2.2, 5.5);
-        if (motion && !pack.classList.contains("is-held")) blinkEyes(mascotEyes);
-      }
+        if (t > blinkAt) {
+          blinkAt = t + rand(2.2, 5.5);
+          if (motion && !held) blinkEyes(mascotEyes);
+        }
 
-      {
         const dx = pointer.x - (vw / 2 + P.x.x);
         const dy = pointer.y - (vh / 2 + P.y.x - PH * 0.02);
         const dl = Math.hypot(dx, dy) || 1;
@@ -2033,18 +2419,7 @@
         eye.y.to = (dy / dl) * k;
       }
 
-      const springs = [
-        ...Object.values(P),
-        ...Object.values(eye),
-        tear.p,
-        tear.th,
-        tear.ph,
-        squeeze,
-        glow,
-        ...rainbow.getGrowthSprings(),
-        ...cards.flatMap((c) => Object.values(c.p)),
-      ];
-      stepSprings(springs, dt);
+      stepSprings(allSprings, dt);
 
       if (state === "idle" && tear.p.x > 0) {
         const p = Math.min(1, tear.p.x);
@@ -2058,10 +2433,23 @@
           squeeze.v += dp * 20;
           rainbow.nudgeActive(dp);
         }
-        if (dp > 0 || Math.abs(tear.p.v) > 0.001) doClips(p);
+        if (Math.abs(dp) > 0.0002 || Math.abs(tear.p.v) > 0.001) doClips(p);
         const draft = drag ? 0 : motion * (Math.sin(t * 5.3) + Math.sin(t * 8.7) * 0.5);
         flap.style.transform = `rotateZ(${(tear.th.x + draft) * tear.dir}deg) rotateX(${tear.ph.x + draft * 1.5}deg)`;
-        if (p > 0.985 && tear.p.to >= 1) openPack();
+        if (p > 0.985 && tear.p.to >= 1) {
+          openPack();
+        } else if (tear.p.to === 0 && !drag && p <= 0.028) {
+          // 轻微误触松手弹回零点后，立即复位遮罩避免半截残影
+          tear.p.x = tear.last = tear.p.v = 0;
+          for (const s of bodyEls) s.style.clipPath = "";
+          bodyLip.style.clipPath = "";
+          for (const s of plies) {
+            s.el.hidden = true;
+            s.done = false;
+          }
+          flap.className = "holo-flap";
+          flap.style.transform = "";
+        }
       }
 
       glow.to =
@@ -2069,10 +2457,6 @@
         ((state === "open" || state === "spread") && !reduce && !rainbow.isDrained())
           ? 1
           : 0;
-      if (glow.x > 0.003 || glow.to) {
-        rays.style.opacity = glow.x.toFixed(3);
-        rainbow.pour({ dt, t, openedAt, state, tear, anchor, pw: PW, ph: PH, vw, vh });
-      }
 
       if (fly) {
         fly.vy += 2600 * dt;
@@ -2081,9 +2465,10 @@
         fly.th += fly.vth * dt;
         fly.ph += fly.vph * dt;
         flap.style.transform = `translate3d(${fly.x}px,${fly.y}px,0) rotateZ(${fly.th * tear.dir}deg) rotateX(${fly.ph}deg)`;
-        if (t - openedAt > 1.6) {
+        if (t - openedAt > 0.62 || fly.y < -vh * 0.72) {
           fly = null;
           flap.className = "holo-flap";
+          flap.style.display = "none";
         }
       }
 
@@ -2096,56 +2481,77 @@
         P.rz.to = tear.dir * 9;
       }
 
-      if (pack.style.visibility !== "hidden") {
+      if (pack.style.display !== "none" && pack.style.visibility !== "hidden") {
         const fy = fall ? fall.y : 0;
         pack.style.transform = `translate3d(${P.x.x}px,${P.y.x + fy}px,0) rotateX(${P.rx.x}deg) rotateY(${P.ry.x}deg) rotateZ(${P.rz.x}deg) scale3d(${1 + 0.03 * squeeze.x},${1 - 0.06 * squeeze.x},1)`;
-        if (!fall) {
-          applyPackShaderVars(pack.style, P.rx.x, P.ry.x);
+        if (!fall && (state === "enter" || state === "idle")) {
+          if (Math.abs(P.rx.x - lastPackShaderRx) > 0.25 || Math.abs(P.ry.x - lastPackShaderRy) > 0.25) {
+            lastPackShaderRx = P.rx.x;
+            lastPackShaderRy = P.ry.x;
+            applyPackShaderVars(pack.style, P.rx.x, P.ry.x);
+          }
           for (const el of mascotPupils) el.style.transform = `translate(${eye.x.x}px,${eye.y.x}px)`;
         }
-        if (fy > vh) pack.style.visibility = "hidden";
+        // 退场卡袋一离开可视底部立刻彻底撤出渲染树，避免与出场三卡争抢 GPU
+        if (fy > vh * 0.62 + PH * 0.55) {
+          pack.style.display = "none";
+          pack.style.visibility = "hidden";
+        }
       }
 
       if (!fall) {
         anchor = { y: P.y.x, rz: P.rz.x, rx: P.rx.x, ry: P.ry.x, sq: squeeze.x };
-        flow.style.transform = pack.style.transform;
       } else if (Math.abs(anchor.rz) + Math.abs(anchor.rx) + Math.abs(anchor.sq) > 0.01) {
         const k = Math.exp(-dt / 0.05);
         anchor.rz *= k;
         anchor.rx *= k;
         anchor.ry *= k;
         anchor.sq *= k;
-        flow.style.transform = `translate3d(${P.x.x}px,${anchor.y}px,0) rotateX(${anchor.rx}deg) rotateY(${anchor.ry}deg) rotateZ(${anchor.rz}deg) scale3d(${1 + 0.03 * anchor.sq},${1 - 0.06 * anchor.sq},1)`;
       }
 
-      ground.style.transform = `translate3d(${P.x.x}px,${-vh * 0.025 + PH / 2 + 24}px,0) scale(${1 - (P.y.x + vh * 0.025) / 300})`;
-      ground.style.opacity =
-        state === "enter" || state === "idle"
-          ? String(clamp(1 - Math.abs(P.x.x) / 300, 0, 1))
-          : fall
-            ? String(clamp(1 - fall.y / 160, 0, 1))
-            : "0";
+      if (pack.style.display !== "none") {
+        ground.style.transform = `translate3d(${P.x.x}px,${-vh * 0.025 + PH / 2 + 24}px,0) scale(${1 - (P.y.x + vh * 0.025) / 300})`;
+        ground.style.opacity =
+          state === "enter" || state === "idle"
+            ? String(clamp(1 - Math.abs(P.x.x) / 300, 0, 1))
+            : fall
+              ? String(clamp(1 - fall.y / 160, 0, 1))
+              : "0";
+      } else if (ground.style.opacity !== "0") {
+        ground.style.opacity = "0";
+      }
 
       if (state === "open" && !spreadAt && reduce) {
         spreadAt = t;
         scene.classList.add("is-flat");
       }
       if (state === "open" && !spreadAt && !reduce && cards.every((c) => c.phase === "shot")) {
-        const mouth = P.y.x + (fall ? fall.y : 0) + PH * (Math.max(...jag.map((q) => q[1])) / 100 - 0.5);
-        const ch = PW * 1.176;
-        if (cards.every((c) => c.p.y.x + ch * 0.36 < mouth)) unwindCards();
+        const mouth = P.y.x + (fall ? fall.y : 0) + PH * (maxTearY / 100 - 0.5);
+        const chRef = PW * 1.176;
+        if (cards.every((c) => c.p.y.x + chRef * 0.36 < mouth)) unwindCards();
       }
 
-      for (const c of cards) {
-        if (c.phase === "orbit") orbitCard(c);
+      for (let i = 0; i < cards.length; i += 1) {
+        if (cards[i].phase === "orbit") orbitCard(cards[i]);
       }
-      [...cards].sort((a, b) => a.p.z.x - b.p.z.x).forEach((c, idx) => {
-        c.rank = idx + 1;
-      });
+
+      // 零分配计算 3 张卡片 Z 序排名
+      if (cards.length === 3) {
+        const z0 = cards[0].p.z.x;
+        const z1 = cards[1].p.z.x;
+        const z2 = cards[2].p.z.x;
+        cards[0].rank = 1 + (z0 > z1 ? 1 : 0) + (z0 > z2 ? 1 : 0);
+        cards[1].rank = 1 + (z1 >= z0 ? 1 : 0) + (z1 > z2 ? 1 : 0);
+        cards[2].rank = 1 + (z2 >= z0 ? 1 : 0) + (z2 >= z1 ? 1 : 0);
+      }
 
       const tall = vh > vw * 1.15 || vw < 560;
 
-      for (const c of cards) {
+      let cardsMoving = false;
+      const idleSwing = handheld ? 0 : motion;
+
+      for (let i = 0; i < cards.length; i += 1) {
+        const c = cards[i];
         const p = c.p;
         const since = t - openedAt;
         if (c.phase === "in" && !reduce && since > c.i * 0.028) {
@@ -2169,7 +2575,7 @@
             c.el.classList.toggle("is-glad", on);
             if (on && !c.focused) sound.lift(c.slot);
           }
-          if (motion && t > c.blinkAt) {
+          if (motion && !handheld && t > c.blinkAt) {
             c.blinkAt = t + rand(2.2, 5.5);
             blinkEyes(c.eyes, Math.random() < 0.25 ? 2 : 1);
           }
@@ -2177,42 +2583,127 @@
           const anyFocused = focusedIndex !== -1;
           const tiltActive = c.hover || activeTouch;
           if (c.focused) {
-            const cw = c.el.offsetWidth || 210;
-            const ch = c.el.offsetHeight || 294;
-            const maxZoom = Math.min((vw - 48) / cw, (vh - 190) / ch);
+            const maxZoom = Math.min((vw - 48) / CW, (vh - 190) / CH);
             p.x.to = 0;
             p.y.to = -vh * 0.092;
-            p.z.to = 140;
+            // 移动端适度收敛 Z 轴景深与放大倍数，杜绝超高倍纹理重栅格化抖动
+            p.z.to = handheld ? 64 : 120;
             p.rz.to = 0;
-            p.s.to = clamp(maxZoom, f.s * 1.08, f.s * 1.26);
-            p.rx.to = tiltActive ? (0.5 - c.hy) * 28 : Math.cos(w * 0.9) * 3.5 * motion;
-            p.ry.to = tiltActive ? (c.hx - 0.5) * 32 : Math.sin(w) * 7 * motion;
+            p.s.to = clamp(handheld ? maxZoom * 0.94 : maxZoom, f.s * 1.08, handheld ? f.s * 1.22 : f.s * 1.26);
+            p.rx.to = tiltActive ? (0.5 - c.hy) * 28 : handheld ? 1.5 : Math.cos(w * 0.9) * 3.5 * idleSwing;
+            p.ry.to = tiltActive ? (c.hx - 0.5) * 32 : handheld ? -2 : Math.sin(w) * 7 * idleSwing;
           } else {
             p.x.to = f.x;
-            p.y.to = f.y + (on ? -12 : Math.sin(w * 1.2) * 4 * motion);
-            p.z.to = anyFocused ? f.z - 60 : f.z + (on ? 68 : 0);
+            p.y.to = f.y + (on ? -12 : Math.sin(w * 1.2) * 4 * idleSwing);
+            p.z.to = anyFocused ? f.z - (handheld ? 28 : 56) : f.z + (on ? 68 : 0);
             p.rz.to = on ? f.rz * 0.3 : f.rz;
             p.s.to = anyFocused ? f.s * 0.88 : f.s;
-            p.rx.to = on ? (0.5 - c.hy) * 32 : Math.cos(w * 0.9) * 4 * motion;
-            p.ry.to = on ? (c.hx - 0.5) * 36 : Math.sin(w) * 7 * motion;
+            p.rx.to = on ? (0.5 - c.hy) * 32 : Math.cos(w * 0.9) * 4 * idleSwing;
+            p.ry.to = on ? (c.hx - 0.5) * 36 : Math.sin(w) * 7 * idleSwing;
           }
         }
 
         const loose = c.phase === "spread" || c.phase === "orbit";
         const rx = loose ? p.rx.x - clamp(p.y.v * 0.006, -8, 8) : P.rx.x;
         const ry = loose ? p.ry.x + clamp(p.x.v * 0.008, -12, 12) : P.ry.x;
-        c.el.style.transform = `translate3d(${p.x.x}px,${p.y.x}px,${p.z.x}px) rotateZ(${p.rz.x}deg) rotateX(${rx}deg) rotateY(${ry}deg) scale(${p.s.x})`;
+        let flipDeg = p.flip ? p.flip.x : 0;
+        let zBoost = 0;
+        let sBoost = 1;
+        let rxBoost = 0;
 
-        if (loose) c.up = c.focused || c.hover || t < c.until || c.kb || (c.up && p.z.x > c.f.z + 24);
-        c.el.style.zIndex = c.focused ? "20" : c.up ? "15" : c.phase === "orbit" || tall ? String(c.rank) : String(c.i + 1);
-        c.el.style.opacity = focusedIndex !== -1 && !c.focused ? "0.52" : "1";
-
-        if (c.phase === "spread") {
-          const a = reduce ? 1 : clamp((t - c.landAt - 0.2) / 0.5, 0, 1);
-          if (a && (!handheld || c.up || a < 1)) {
-            applyCardFoilVars(c.face.style, rx, ry, a);
+        if (c.coinSpin) {
+          const u = clamp((t - c.coinSpin.start) / c.coinSpin.dur, 0, 1);
+          const ease = 1 - Math.pow(1 - u, 3.8);
+          flipDeg = c.coinSpin.from + (c.coinSpin.to - c.coinSpin.from) * ease;
+          const arc = Math.sin(Math.PI * Math.pow(u, 0.72));
+          zBoost = arc * (handheld ? 22 : 34);
+          sBoost = 1 + arc * 0.055;
+          rxBoost = arc * 6;
+          if (u >= 1) {
+            c.coinSpin = null;
+            p.flip.x = 180;
+            p.flip.to = 180;
+            p.flip.v = 0;
+            flipDeg = 180;
+          }
+        } else if (c.peek) {
+          if (t >= c.peek.start) {
+            const pu = (t - c.peek.start) / c.peek.dur;
+            if (pu >= 1) {
+              c.peek = null;
+            } else {
+              flipDeg += Math.pow(Math.sin(Math.PI * pu), 1.35) * c.peek.peak;
+            }
           }
         }
+
+        c.el.style.transform = `translate3d(${p.x.x}px,${p.y.x}px,${p.z.x + zBoost}px) rotateZ(${p.rz.x}deg) rotateX(${rx + rxBoost}deg) rotateY(${ry + flipDeg}deg) scale(${p.s.x * sBoost})`;
+
+        // 360° 周期归一化正反面显隐切换：确保 2.5 圈旋转中正反 0 穿模、0 镂空
+        const normFlip = ((flipDeg % 360) + 360) % 360;
+        const backShown = normFlip > 88 && normFlip < 272;
+        const flipVis = Boolean(c.coinSpin) || p.flip.to > 0 || (normFlip > 2 && normFlip < 358);
+        if (flipVis !== c.flipVis) {
+          c.flipVis = flipVis;
+          c.el.classList.toggle("is-flip-visible", flipVis);
+        }
+        if (backShown !== c.backShown) {
+          c.backShown = backShown;
+          c.el.classList.toggle("is-back-shown", backShown);
+        }
+
+        if (loose) c.up = c.focused || c.hover || t < c.until || c.kb || (c.up && p.z.x > c.f.z + 24);
+        // 有焦点或有卡片正在退回时保持同步一次性确定的层级，只在无焦点静态态允许悬停微抬
+        if (focusedIndex === -1 && leavingIndex === -1) {
+          const nextZ = c.up ? "15" : c.phase === "orbit" || tall ? String(c.rank) : String(c.i + 1);
+          if (nextZ !== c.lastZ) {
+            c.lastZ = nextZ;
+            c.el.style.zIndex = nextZ;
+          }
+        }
+
+        // 检测是否所有卡片弹簧、硬币快旋与微晃邀约都已收敛
+        if (
+          c.phase !== "spread" ||
+          Boolean(c.coinSpin) ||
+          Boolean(c.peek) ||
+          Math.abs(p.x.to - p.x.x) > 0.15 ||
+          Math.abs(p.y.to - p.y.x) > 0.15 ||
+          Math.abs(p.z.to - p.z.x) > 0.2 ||
+          Math.abs(p.s.to - p.s.x) > 0.002 ||
+          Math.abs(p.rx.to - p.rx.x) > 0.15 ||
+          Math.abs(p.ry.to - p.ry.x) > 0.15 ||
+          Math.abs(p.flip.to - flipDeg) > 0.25 ||
+          Math.abs(p.x.v) > 0.8 ||
+          Math.abs(p.y.v) > 0.8 ||
+          Math.abs(p.rx.v) > 0.8 ||
+          Math.abs(p.ry.v) > 0.8 ||
+          Math.abs(p.flip.v) > 1.2
+        ) {
+          cardsMoving = true;
+        }
+
+        // 仅在卡片落位 spread 且正面朝前时写入纯合成变换变量并节流，飞行期与背面态完全冻结
+        if (c.phase === "spread" && !c.backShown) {
+          const a = reduce ? 1 : clamp((t - c.landAt) / 0.24, 0, 1);
+          if (a && (!handheld || c.up || a < 1 || focusedIndex !== -1 || cardsMoving)) {
+            if (
+              Math.abs(rx - c.lastFoilRx) > 0.15 ||
+              Math.abs(ry - c.lastFoilRy) > 0.15 ||
+              Math.abs(a - c.lastFoilA) > 0.02
+            ) {
+              c.lastFoilRx = rx;
+              c.lastFoilRy = ry;
+              c.lastFoilA = a;
+              applyCardFoilVars(c.face.style, rx, ry, a);
+            }
+          }
+        }
+      }
+
+      if (!cardsMoving && leavingIndex !== -1) {
+        leavingIndex = -1;
+        syncStableFocusLayers();
       }
 
       if (state === "open" && spreadAt && t > spreadAt + (reduce ? 0.08 : TEAR_CONSTANTS.ORBIT + 0.04)) {
@@ -2220,6 +2711,34 @@
         syncChromeForPhase("spread");
       }
 
+      // 彩虹光流独立绘制在后方层 #holoRainbowCanvas，仅在真正清零瞬间 clearRect 一次
+      if (rainbowCanvas) {
+        if (glow.x > 0.003 || glow.to) {
+          rainbow.pourAndDraw({
+            rainbowCanvas,
+            dpr: confetti.dpr,
+            dt,
+            t,
+            openedAt,
+            state,
+            tear,
+            anchor,
+            px: P.x.x,
+            pw: PW,
+            ph: PH,
+            vw,
+            vh,
+            glowAlpha: clamp(glow.x, 0, 1),
+          });
+          rainbowCleared = false;
+        } else if (!rainbowCleared) {
+          const rctx = rainbowCanvas.getContext("2d");
+          rctx?.setTransform(1, 0, 0, 1, 0, 0);
+          rctx?.clearRect(0, 0, rainbowCanvas.width, rainbowCanvas.height);
+          rainbowCleared = true;
+        }
+      }
+      confetti.clearFrame();
       confetti.step({
         dt,
         vw,
@@ -2230,13 +2749,16 @@
           projectOnStage({ lx, ly, lz, pw: PW, ph: PH, pose: P, fallY: fall ? fall.y : 0 }),
       });
 
+      const hasPointerHold = cards.some((c) => c.hover || t < c.until || c.kb);
       calm =
-        (state === "spread" && !confetti.hasActiveBits() && !cards.some((c) => c.up || t < c.landAt + 1)) ||
+        (state === "spread" && !confetti.hasActiveBits() && !cardsMoving && rainbowCleared && !hasPointerHold) ||
         (state === "idle" && !drag && !tear.p.x);
 
-      if (calm && focusedIndex === -1 && !pointer.in && (!motion || (state === "spread" && t > spreadAt + TEAR_CONSTANTS.ORBIT + 1.8))) {
+      const canSleepInFocus = handheld || !motion || (focusedIndex === -1 && !pointer.in);
+      if (calm && canSleepInFocus && (!motion || state !== "spread" || t > spreadAt + TEAR_CONSTANTS.ORBIT + 0.45)) {
         if (!idleSince) idleSince = now;
-        if (now - idleSince > 2200) {
+        const sleepDelay = handheld && state === "spread" ? 320 : 2000;
+        if (now - idleSince > sleepDelay) {
           rafId = null;
           return;
         }
@@ -2247,9 +2769,27 @@
       rafId = window.requestAnimationFrame(frame);
     }
 
-    // ---------- 交互绑定 ----------
+    // ---------- 交互绑定（全袋面高敏双向划撕 + 220ms 提前接管 + 防 Safari 抢夺） ----------
+    function triggerTapOpen() {
+      if (state === "enter") {
+        window.clearTimeout(settleTimer);
+        state = "idle";
+      }
+      if (state !== "idle") return;
+      sound.wake();
+      if (!tear.p.to) tear.dir = Math.random() < 0.5 ? -1 : 1;
+      startTear();
+      finishTear(tear.p.to ? 0.18 : 0.42);
+    }
+
     function onHitPointerDown(e) {
-      if (e.button || drag) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault?.();
+      if (drag && hit.hasPointerCapture?.(drag.id)) {
+        try {
+          hit.releasePointerCapture(drag.id);
+        } catch (_) {}
+      }
       wasDrag = false;
       sound.wake();
       if (state === "enter") {
@@ -2259,12 +2799,18 @@
         for (const s of Object.values(P)) s.set(0.28, 0.25);
       }
       if (state !== "idle") return;
-      hit.setPointerCapture?.(e.pointerId);
+      try {
+        hit.setPointerCapture?.(e.pointerId);
+      } catch (_) {}
       sound.grab();
+      const nowMs = performance.now();
       drag = {
         id: e.pointerId,
         x0: e.clientX,
         y0: e.clientY,
+        lastX: e.clientX,
+        lastT: nowMs,
+        vx: 0,
         p0: tear.p.to,
         moved: false,
         dy: 0,
@@ -2275,18 +2821,44 @@
 
     function letGo(e) {
       if (!drag || (e && e.pointerId !== undefined && e.pointerId !== drag.id)) return;
-      wasDrag = drag.moved;
+      const curDrag = drag;
+      if (hit.hasPointerCapture?.(curDrag.id)) {
+        try {
+          hit.releasePointerCapture(curDrag.id);
+        } catch (_) {}
+      }
+      wasDrag = curDrag.moved;
       drag = null;
-      if (!wasDrag || state !== "idle") return;
-      if (tear.p.to > 0.55) {
+      if (state !== "idle") return;
+
+      // 几乎未位移视为轻点：不依赖延迟原生 click，直接干脆自动撕开
+      if (!curDrag.moved) {
+        lastTapAt = performance.now();
+        triggerTapOpen();
+        return;
+      }
+
+      const fastFlick = Math.abs(curDrag.vx) >= 420;
+      const isCancel = e?.type === "pointercancel" || e?.type === "lostpointercapture";
+      // 降低完成门槛：划过 >= 26% 宽度或具备甩手横向速度即干脆一撕到底
+      if (tear.p.to >= 0.26 || fastFlick || (isCancel && tear.p.to >= 0.18)) {
+        if (tear.p.to === 0) {
+          const dxTotal = (e?.clientX ?? curDrag.lastX) - curDrag.x0;
+          tear.dir = (Math.abs(curDrag.vx) >= 120 ? curDrag.vx : dxTotal) < 0 ? -1 : 1;
+          startTear();
+        }
         finishTear(0.18);
         return;
       }
+
+      // 拉动太短且慢时迅速弹回，并将目标进度清零避免半撕残影卡死
       if (pack.classList.contains("is-hurt")) sound.phew();
       else sound.boing();
       pack.classList.remove("is-held", "is-hurt", "is-tug");
-      tear.th.to = 3 + tear.p.to * 10;
-      tear.ph.to = -tear.p.to * 14;
+      tear.p.set(0.14);
+      tear.p.to = 0;
+      tear.th.to = 0;
+      tear.ph.to = 0;
       wakeLoop();
     }
 
@@ -2296,44 +2868,62 @@
         letGo(e);
         return;
       }
+      e.preventDefault?.();
+
+      const nowMs = performance.now();
+      const dtMs = Math.max(4, nowMs - drag.lastT);
+      const instVx = (e.clientX - drag.lastX) / (dtMs / 1000);
+      drag.vx = drag.vx * 0.35 + instVx * 0.65;
+      drag.lastX = e.clientX;
+      drag.lastT = nowMs;
+
       const dx = e.clientX - drag.x0;
       let dy = e.clientY - drag.y0;
       if (!drag.moved) {
-        if (Math.hypot(dx, dy) < 6) return;
+        if (Math.hypot(dx, dy) < 4) return;
         drag.moved = true;
-        tear.p.set(0.1);
+        tear.p.set(0.08);
         pack.classList.add("is-tug");
       }
+
+      // 放宽斜向手势容忍度（|dx| >= |dy| * 0.42）且支持双向自由划撕
       if (tear.p.to === 0) {
         drag.dy = dy;
-        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 0.5) return;
+        const horizReady = Math.abs(dx) >= 6 && Math.abs(dx) >= Math.abs(dy) * 0.42;
+        const flickReady = Math.abs(drag.vx) >= 420 && Math.abs(dx) >= 4;
+        if (!horizReady && !flickReady) return;
         tear.dir = dx < 0 ? -1 : 1;
+        drag.x0 = e.clientX - tear.dir * 6;
         drag.y0 = e.clientY;
         dy = 0;
       }
+
       startTear();
-      tear.p.to = clamp(
-        drag.p0 + (drag.p0 ? Math.abs(dx) : dx * tear.dir) / (PW * 0.85),
-        tear.p.to,
-        1
-      );
+      const spanPx = Math.max(120, PW * 0.62);
+      const curDx = e.clientX - drag.x0;
+      const forward = drag.p0 > 0 ? Math.abs(curDx) : curDx * tear.dir;
+      tear.p.to = clamp(drag.p0 + Math.max(0, forward) / spanPx, tear.p.to, 1);
       tear.th.to = 6 + tear.p.to * 14 + clamp(-dy * 0.16, -6, 22);
       tear.ph.to = -(8 + tear.p.to * 22) - clamp(-dy * 0.2, 0, 24);
-      drag.k = (drag.k || 0) + ((clamp(dy / Math.max(60, Math.abs(dx)), -0.7, 0.7) * PW) / PH - (drag.k || 0)) * 0.3;
+      drag.k = (drag.k || 0) + ((clamp(dy / Math.max(50, Math.abs(curDx)), -0.7, 0.7) * PW) / PH - (drag.k || 0)) * 0.3;
       steerTearPath(jag, tear.dir, tear.p.x, drag.k);
       wakeLoop();
     }
 
     function onHitClick(e) {
+      if (e.detail && performance.now() - lastTapAt < 450) {
+        return;
+      }
       if (wasDrag && e.detail) {
         wasDrag = false;
         return;
       }
+      if (state === "enter" && (reduce || t - enterAt >= 0.22 || e.detail === 0)) {
+        window.clearTimeout(settleTimer);
+        state = "idle";
+      }
       if (state !== "idle") return;
-      sound.wake();
-      if (!tear.p.to) tear.dir = Math.random() < 0.5 ? -1 : 1;
-      startTear();
-      finishTear(tear.p.to ? 0.18 : 0.55);
+      triggerTapOpen();
     }
 
     function trackPointer(e) {
@@ -2347,7 +2937,7 @@
     function onResize() {
       if (!active) return;
       measure();
-      rainbow.fit(PW, PH, window.innerWidth, window.innerHeight);
+      rainbow.fit(PW, PH, VW, VH);
       if (state === "idle" && tear.p.x > 0) doClips(Math.min(1, tear.p.x));
       cards.forEach((c) => {
         c.f = fanOf(c);
@@ -2355,6 +2945,13 @@
       wakeLoop();
     }
 
+    hit.addEventListener(
+      "touchstart",
+      (e) => {
+        if (active && (state === "idle" || state === "enter")) e.preventDefault();
+      },
+      { passive: false }
+    );
     hit.addEventListener("pointerdown", onHitPointerDown);
     hit.addEventListener("pointermove", onHitPointerMove);
     hit.addEventListener("pointerup", letGo);
@@ -2362,13 +2959,41 @@
     hit.addEventListener("lostpointercapture", letGo);
     hit.addEventListener("click", onHitClick);
 
-    stageEl.addEventListener("pointermove", trackPointer);
+    // 舞台底图区域作为大面积兜底捕手：防止卡袋进场侧转时触摸落空导致划不动
+    function isInsideExpandedPack(clientX, clientY) {
+      const cx = VW / 2 + P.x.x * 0.45;
+      const cy = VH / 2 + P.y.x;
+      return Math.abs(clientX - cx) <= PW * 0.72 + 28 && Math.abs(clientY - cy) <= PH * 0.62 + 32;
+    }
+
+    stageEl.addEventListener("pointerdown", (e) => {
+      if (e.target === hit) return;
+      if ((state === "idle" || state === "enter") && isInsideExpandedPack(e.clientX, e.clientY)) {
+        onHitPointerDown(e);
+      }
+    });
+    stageEl.addEventListener("pointermove", (e) => {
+      trackPointer(e);
+      if (e.target !== hit && drag && e.pointerId === drag.id) {
+        onHitPointerMove(e);
+      }
+    });
+    stageEl.addEventListener("pointerup", (e) => {
+      if (e.target !== hit && drag && e.pointerId === drag.id) letGo(e);
+    });
+    stageEl.addEventListener("pointercancel", (e) => {
+      if (e.target !== hit && drag && e.pointerId === drag.id) letGo(e);
+    });
     stageEl.addEventListener("pointerleave", () => {
       pointer.in = false;
     });
-    stageEl.addEventListener("click", () => {
+    stageEl.addEventListener("click", (e) => {
       if (state === "spread" && focusedIndex !== -1) {
         setFocusedCard(-1);
+        return;
+      }
+      if (e.target !== hit && (state === "idle" || state === "enter") && isInsideExpandedPack(e.clientX, e.clientY)) {
+        onHitClick(e);
       }
     });
     window.addEventListener("resize", onResize);
@@ -2407,6 +3032,22 @@
         window.clearTimeout(settleTimer);
         sound.silenceRip();
         confetti.clear();
+        // 关闭弹窗或 Esc 退出时自动复位翻面与 C 位态，确保下次打开洁净正面登场
+        focusedIndex = -1;
+        leavingIndex = -1;
+        for (let i = 0; i < cards.length; i += 1) {
+          const c = cards[i];
+          interruptCardSpin(c, t);
+          c.flipped = false;
+          c.flipVis = false;
+          c.backShown = false;
+          if (c.p?.flip) c.p.flip.x = c.p.flip.to = c.p.flip.v = 0;
+          c.el.classList.remove("is-back-shown", "is-flip-visible");
+        }
+        if (cards.length) {
+          syncStableFocusLayers();
+          updateCardCaptionAndA11y();
+        }
         if (rafId !== null) {
           window.cancelAnimationFrame(rafId);
           rafId = null;

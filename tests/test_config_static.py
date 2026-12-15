@@ -231,8 +231,8 @@ def test_login_result_three_tier_hierarchy_and_asset_versions() -> None:
     assert ".result-secondary-choices" in theme_css
     assert ".result-secondary-divider" in theme_css
     assert "theme-jakub.css?v=20260920-84" in markup
-    assert "holo-pack.css?v=20261211-4" in markup
-    assert "holo-pack.js?v=20261211-3" in markup
+    assert "holo-pack.css?v=20261211-8" in markup
+    assert "holo-pack.js?v=20261211-7" in markup
     assert "app.js?v=20260920-62" in markup
     assert "sound.js?v=20260920-19" in markup
 
@@ -300,6 +300,8 @@ def test_second_tier_conversion_funnel_and_register_guide_contract() -> None:
     assert "holo-studio-modal" in index_html
     assert 'data-holo-phase="pack"' in index_html
     assert 'id="holoStage"' in index_html
+    assert 'id="holoRainbowCanvas"' in index_html
+    assert index_html.index('id="holoRainbowCanvas"') < index_html.index('id="holoScene"')
     assert 'id="holoPack"' in index_html
     assert 'id="holoHit"' in index_html
     assert 'id="holoReplayBtn"' in index_html
@@ -363,6 +365,66 @@ def test_second_tier_conversion_funnel_and_register_guide_contract() -> None:
     assert "holopack:opened" in app_js
     assert "holoPackOpened" in app_js
     assert 'referrerPolicy: "same-origin"' in app_js
+
+    # 防性能回归契约：校验全息引擎零 SVG 高斯模糊、rAF 热循环零同步回流、置顶热区与飞行态冻结策略
+    assert "<feGaussianBlur" not in holo_js
+    measure_body = holo_js[holo_js.index("function measure()") : holo_js.index("function fanOf(c)")]
+    assert holo_js.count("offsetWidth") == measure_body.count("offsetWidth")
+    assert holo_js.count("offsetHeight") == measure_body.count("offsetHeight")
+    frame_start = holo_js.index("function frame(now)")
+    frame_body = holo_js[frame_start : holo_js.index("requestAnimationFrame(frame);", frame_start)]
+    spawn_body = holo_js[holo_js.index("function spawnCards(") : holo_js.index("function openPack(")]
+    for hot_fn in (frame_body, spawn_body):
+        assert "offsetWidth" not in hot_fn
+        assert "offsetHeight" not in hot_fn
+    assert "getBoundingClientRect" not in frame_body
+    assert "is-flying" in holo_js
+    assert ".holo-card.is-flying" in holo_css
+    assert "touch-action: none;" in holo_css
+    assert "inset: -32px -28px -18px -28px;" in holo_css
+    assert "drop-shadow" not in holo_css[holo_css.index(".holo-lips") : holo_css.index(".holo-hit")]
+
+    # 防 C 位轮换切位卡顿回归契约：校验零 --px/--py 渐变重绘、零 container-type、合成暗化遮罩及彩虹 Canvas 清屏节流
+    for forbidden_perf_token in ("--px", "--py", "container-type", "cqw"):
+        assert forbidden_perf_token not in holo_css
+        assert forbidden_perf_token not in holo_js
+    assert ".holo-foil-wrap" in holo_css
+    assert ".holo-dim-layer" in holo_css
+    assert "--fx" in holo_js and "--fy" in holo_js
+    assert "rainbowCleared" in holo_js
+    assert "syncStableFocusLayers" in holo_js
+    assert "c.el.style.opacity" not in holo_js
+
+    # 校验 C 位首次硬币快旋、物理微晃邀请、无框工艺微标、360° 周期显隐防穿模与三卡实体背印章契约
+    assert "holo-flip-hint" not in holo_css
+    assert "holo-flip-hint" not in holo_js
+    assert "↻ 翻面" not in holo_js and "↻ 正面" not in holo_js
+    assert ".holo-back-mark" in holo_css
+    assert ".holo-card-back" in holo_css
+    assert ".holo-card.is-back-shown .holo-card-face" in holo_css
+    assert ".holo-card.is-back-shown .holo-card-pop" in holo_css
+    assert ".holo-card.is-flip-visible .holo-card-back" in holo_css
+    assert "backface-visibility: hidden;" in holo_css
+    assert "-webkit-backface-visibility: hidden;" in holo_css
+    assert "rotateY(180deg) translateZ(5.2px)" in holo_css
+    assert "coinFlippedIds" in holo_js
+    assert "c.coinSpin" in holo_js
+    assert "c.peek" in holo_js
+    assert "computeCoinSpinDeg" in holo_js
+    assert "interruptCardSpin" in holo_js
+    assert "normFlip > 88 && normFlip < 272" in holo_js
+    assert "createElementNS" in holo_js
+    assert '"holo-back-mark"' in holo_js
+    assert '"is-back-shown"' in holo_js
+    assert '"is-flip-visible"' in holo_js
+    assert "sound.coinFlip(" in holo_js
+    assert "sound.flip(" in holo_js
+    assert "轻点卡片旋翻背面" in holo_js
+    assert "轻点翻看背面" in holo_js
+    assert "背面保障 · 轻点翻回正面，点空白处收起" in holo_js
+    assert "独享认证 · 永久归属" in holo_js
+    assert "正版直装 · 随时更新" in holo_js
+    assert "免费附赠 · 装好即用" in holo_js
 
     # 校验精简大白话主触点与气泡聚光指引契约
     assert 'id="supportBubbleSpotlight"' in index_html
