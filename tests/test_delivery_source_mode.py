@@ -132,7 +132,35 @@ def test_delivery_mode_validation(settings) -> None:
     for invalid_mode in ("client_supplied", "primary_only", "source_b_only", "reserve_only"):
         with pytest.raises(ConfigurationError, match="DELIVERY_SOURCE_MODE"):
             settings.with_overrides(delivery_source_mode=invalid_mode)
+    with pytest.raises(ConfigurationError, match="SOURCE_A_ENABLED"):
+        settings.with_overrides(delivery_source_mode="source_a_only", source_a_enabled=False)
     with pytest.raises(ConfigurationError, match="SOURCE_D_ENABLED"):
         settings.with_overrides(delivery_source_mode="source_d_only", source_d_enabled=False)
     with pytest.raises(ConfigurationError, match="SOURCE_QINGFENG_ENABLED"):
         settings.with_overrides(delivery_source_mode="qingfeng_only", source_qingfeng_enabled=False)
+
+
+@pytest.mark.asyncio
+async def test_disabling_source_a_allows_empty_url_and_single_qingfeng_pool(redis_client, settings) -> None:
+    from app.api import _build_aggregator
+
+    configured = settings.with_overrides(
+        source_a_enabled=False,
+        source_a_url="",
+        source_a_interval_seconds=1,
+        source_qingfeng_enabled=True,
+        source_qingfeng_url="https://feed.example.invalid/",
+        source_qingfeng_referer="https://feed.example.invalid/",
+        delivery_source_mode="all",
+        start_pollers=True,
+    )
+    store = RedisStore(redis_client, configured)
+    await store.replace_source_slice("source_a", 100, [account("acc_a", "a@example.invalid")])
+    await store.replace_source_slice("qingfeng", 100, [account("acc_q", "q@example.invalid")])
+
+    pool = await store.get_fresh_pool(now=100)
+    assert pool is not None
+    assert [item.username for item in pool.accounts] == ["q@example.invalid"]
+
+    aggregator = _build_aggregator(configured, store)
+    assert [adapter.alias for adapter, _interval in aggregator.adapters] == ["qingfeng"]

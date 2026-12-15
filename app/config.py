@@ -65,6 +65,7 @@ class Settings:
     id_hmac_secret: str = ""
     state_hmac_secret: str = ""
 
+    source_a_enabled: bool = True
     source_a_url: str = ""
     source_b_url: str = ""
     source_b_referer: str = ""
@@ -162,6 +163,7 @@ class Settings:
             redis_prefix=os.getenv("REDIS_PREFIX", "autoshare:v2"),
             id_hmac_secret=os.getenv("ID_HMAC_SECRET", ""),
             state_hmac_secret=os.getenv("STATE_HMAC_SECRET", ""),
+            source_a_enabled=_bool("SOURCE_A_ENABLED", True),
             source_a_url=os.getenv("SOURCE_A_URL", ""),
             source_b_url=os.getenv("SOURCE_B_URL", ""),
             source_b_referer=os.getenv("SOURCE_B_REFERER", ""),
@@ -243,10 +245,11 @@ class Settings:
         production = self.environment == "production"
         if self.environment not in {"production", "development", "test"}:
             raise ConfigurationError("APP_ENV must be production, development, or test")
-        if not 1 <= self.source_a_interval_seconds <= 3600:
-            raise ConfigurationError("SOURCE_A_POLL_SECONDS must be between 1 and 3600")
-        if self.source_a_interval_seconds <= self.upstream_timeout_seconds:
-            raise ConfigurationError("SOURCE_A_POLL_SECONDS must exceed UPSTREAM_TIMEOUT_SECONDS")
+        if self.source_a_enabled:
+            if not 1 <= self.source_a_interval_seconds <= 3600:
+                raise ConfigurationError("SOURCE_A_POLL_SECONDS must be between 1 and 3600")
+            if self.source_a_interval_seconds <= self.upstream_timeout_seconds:
+                raise ConfigurationError("SOURCE_A_POLL_SECONDS must exceed UPSTREAM_TIMEOUT_SECONDS")
         # source_b、source_c 与 source_appleauto 已逻辑下线，跳过其配置区间校验以兼容旧环境 .env
         if self.source_d_enabled:
             if self.source_d_interval_seconds <= self.upstream_timeout_seconds:
@@ -308,6 +311,8 @@ class Settings:
             "source_qingfeng_only",
         }:
             raise ConfigurationError("DELIVERY_SOURCE_MODE is invalid")
+        if self.delivery_source_mode == "source_a_only" and not self.source_a_enabled:
+            raise ConfigurationError("source_a_only requires SOURCE_A_ENABLED=true")
         if self.delivery_source_mode in {"source_d_only", "ikuuu_only"} and not self.source_d_enabled:
             raise ConfigurationError("source_d_only requires SOURCE_D_ENABLED=true")
         if (
@@ -315,7 +320,11 @@ class Settings:
             and not self.source_qingfeng_enabled
         ):
             raise ConfigurationError("qingfeng_only requires SOURCE_QINGFENG_ENABLED=true")
-        require_source_a = self.start_pollers and self.delivery_source_mode in {"all", "source_a_only"}
+        require_source_a = (
+            self.source_a_enabled
+            and self.start_pollers
+            and self.delivery_source_mode in {"all", "source_a_only"}
+        )
         _https_url("SOURCE_A_URL", self.source_a_url, require_source_a)
         _https_url("SOURCE_D_URL", self.source_d_url, self.source_d_enabled)
         _https_url("SOURCE_D_REFERER", self.source_d_referer, self.source_d_enabled)

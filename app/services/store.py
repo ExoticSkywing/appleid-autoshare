@@ -151,7 +151,7 @@ class RedisStore:
         aliases_by_mode = {
             "all": (
                 (("qingfeng",) if self.settings.source_qingfeng_enabled else ())
-                + ("source_a",)
+                + (("source_a",) if self.settings.source_a_enabled else ())
                 + (("reserve_d",) if self.settings.source_d_enabled else ())
             ),
             "source_a_only": ("source_a",),

@@ -179,18 +179,20 @@ def _build_aggregator(settings: Settings, store: RedisStore) -> AccountAggregato
                     referer=settings.source_qingfeng_referer,
                     timeout_seconds=settings.upstream_timeout_seconds,
                     max_response_bytes=settings.upstream_max_response_bytes,
+                    unhealthy_markers=settings.unhealthy_markers,
                 ),
                 settings.source_qingfeng_interval_seconds,
             )
         )
-    source_a = JsonSourceAdapter(
-        alias="source_a",
-        url=settings.source_a_url,
-        timeout_seconds=settings.upstream_timeout_seconds,
-        max_response_bytes=settings.upstream_max_response_bytes,
-        unhealthy_markers=settings.unhealthy_markers,
-    )
-    adapters.append((source_a, settings.source_a_interval_seconds))
+    if settings.source_a_enabled:
+        source_a = JsonSourceAdapter(
+            alias="source_a",
+            url=settings.source_a_url,
+            timeout_seconds=settings.upstream_timeout_seconds,
+            max_response_bytes=settings.upstream_max_response_bytes,
+            unhealthy_markers=settings.unhealthy_markers,
+        )
+        adapters.append((source_a, settings.source_a_interval_seconds))
     if settings.source_d_enabled:
         adapters.append(
             (

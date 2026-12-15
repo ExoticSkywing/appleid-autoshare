@@ -26,6 +26,7 @@ def test_environment_runtime_controls_are_not_silently_ignored(monkeypatch) -> N
     values = {
         "APP_ENV": "development",
         "START_POLLERS": "false",
+        "SOURCE_A_ENABLED": "false",
         "SOURCE_A_POLL_SECONDS": "31",
         "SOURCE_D_ENABLED": "true",
         "SOURCE_D_URL": "https://api.example.invalid/accounts",
@@ -58,6 +59,7 @@ def test_environment_runtime_controls_are_not_silently_ignored(monkeypatch) -> N
     for name, value in values.items():
         monkeypatch.setenv(name, value)
     settings = Settings.from_env()
+    assert settings.source_a_enabled is False
     assert settings.source_a_interval_seconds == 31
     assert settings.source_d_enabled is True
     assert settings.source_d_interval_seconds == 302
@@ -86,6 +88,7 @@ def test_deployment_template_only_declares_retained_three_sources() -> None:
         if line.startswith("SOURCE_") and not line.startswith(("SOURCE_FRESHNESS_", "SOURCE_SLICE_"))
     ]
     assert not any(key.startswith(("SOURCE_B_", "SOURCE_C_", "SOURCE_APPLEAUTO_")) for key in source_keys)
+    assert "SOURCE_A_ENABLED" in source_keys
     assert "SOURCE_A_URL" in source_keys
     assert "SOURCE_D_ENABLED" in source_keys
     assert "SOURCE_QINGFENG_ENABLED" in source_keys

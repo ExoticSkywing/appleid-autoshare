@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from app.models import InternalAccount
+from app.adapters.base import AdapterFetchError, BaseAdapter
+from app.models import CandidateAccount, InternalAccount
 from app.security import public_account_id
-from app.services.aggregator import deduplicate_accounts
+from app.services.aggregator import AccountAggregator, deduplicate_accounts
 from app.services.store import RedisStore
 
 
@@ -90,3 +93,80 @@ async def test_source_d_slice_is_capped_by_authoritative_expiry(redis_client, se
     assert source is not None
     assert source.valid_until == 175
     assert await store.get_fresh_source_slice("reserve_d", now=175) is None
+
+
+def test_poll_delay_applies_jitter_and_respects_freshness_ceiling(redis_client, settings) -> None:
+    configured = settings.with_overrides(
+        source_qingfeng_freshness_seconds=90,
+        upstream_timeout_seconds=8.0,
+    )
+    store = RedisStore(redis_client, configured)
+
+    low_agg = AccountAggregator(
+        store=store,
+        adapters=[],
+        id_secret="synthetic",
+        jitter_uniform=lambda low, _high: low,
+    )
+    high_agg = AccountAggregator(
+        store=store,
+        adapters=[],
+        id_secret="synthetic",
+        jitter_uniform=lambda _low, high: high,
+    )
+
+    assert low_agg._compute_next_delay("qingfeng", 60, 0) == pytest.approx(51.0)
+    assert high_agg._compute_next_delay("qingfeng", 60, 0) == pytest.approx(69.0)
+    # 即使基准轮询接近 freshness，正向抖动也不会越过 freshness 安全上限导致切片空窗
+    capped_delay = high_agg._compute_next_delay("qingfeng", 85, 0)
+    assert capped_delay <= 81.0
+    assert capped_delay < configured.source_qingfeng_freshness_seconds
+
+
+@pytest.mark.asyncio
+async def test_poll_loop_exponential_backoff_and_recovery(redis_client, settings, monkeypatch) -> None:
+    store = RedisStore(redis_client, settings)
+
+    class FlakyAdapter(BaseAdapter):
+        def __init__(self) -> None:
+            super().__init__(
+                alias="qingfeng",
+                url="https://feed.example.invalid/",
+                timeout_seconds=2,
+                max_response_bytes=1024,
+                unhealthy_markers=(),
+            )
+            self.calls = 0
+
+        async def fetch_accounts(self) -> list[CandidateAccount]:
+            self.calls += 1
+            if self.calls <= 4:
+                raise AdapterFetchError("upstream_status")
+            return [CandidateAccount(username="ok@example.invalid", password="synthetic-password")]
+
+        def parse_response(self, body: bytes) -> list[CandidateAccount]:
+            return []
+
+    adapter = FlakyAdapter()
+    aggregator = AccountAggregator(
+        store=store,
+        adapters=[(adapter, 60)],
+        id_secret="synthetic",
+        jitter_uniform=lambda _low, _high: 0.0,
+    )
+
+    recorded_timeouts: list[float] = []
+
+    async def fake_wait_for(awaitable, timeout: float):
+        # 立即关闭未等待协程避免测试告警，仅记录退避超时序列
+        awaitable.close()
+        recorded_timeouts.append(timeout)
+        if len(recorded_timeouts) >= 5:
+            aggregator._stopping.set()
+            return True
+        raise TimeoutError
+
+    monkeypatch.setattr(asyncio, "wait_for", fake_wait_for)
+    await aggregator._poll_loop(adapter, 60)
+
+    assert recorded_timeouts == [60.0, 120.0, 240.0, 300.0, 60.0]

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from app.adapters.base import AdapterFetchError, BaseAdapter
 from app.adapters.ikuuu_source import IkuuuSourceError
@@ -13,6 +14,9 @@ from app.security import public_account_id
 from app.services.store import RedisStore
 
 logger = logging.getLogger("app.aggregation")
+_DEFAULT_JITTER_RATIO = 0.15
+_MIN_BACKOFF_SECONDS = 60.0
+_MAX_BACKOFF_SECONDS = 300.0
 
 
 def deduplicate_accounts(accounts: Iterable[InternalAccount]) -> list[InternalAccount]:
@@ -36,10 +40,12 @@ class AccountAggregator:
         store: RedisStore,
         adapters: list[tuple[BaseAdapter, int]],
         id_secret: str,
+        jitter_uniform: Callable[[float, float], float] | None = None,
     ) -> None:
         self.store = store
         self.adapters = adapters
         self.id_secret = id_secret
+        self._jitter_uniform = jitter_uniform or random.SystemRandom().uniform
         self._tasks: list[asyncio.Task[None]] = []
         self._stopping = asyncio.Event()
         self._rebuild_lock = asyncio.Lock()
@@ -109,11 +115,68 @@ class AccountAggregator:
                     all_accounts.extend(source_slice.accounts)
             return deduplicate_accounts(all_accounts)
 
+    def _source_freshness_ceiling(self, alias: str) -> tuple[float, float] | None:
+        settings = getattr(self.store, "settings", None)
+        if settings is None:
+            return None
+        freshness_by_alias = {
+            "reserve_d": float(settings.source_d_freshness_seconds),
+            "qingfeng": float(settings.source_qingfeng_freshness_seconds),
+        }
+        freshness = freshness_by_alias.get(alias, float(settings.source_freshness_seconds))
+        timeout = float(getattr(settings, "upstream_timeout_seconds", 8.0))
+        return freshness, timeout
+
+    def _compute_next_delay(
+        self,
+        alias: str,
+        interval: int,
+        consecutive_failures: int,
+    ) -> float:
+        jitter = float(self._jitter_uniform(-_DEFAULT_JITTER_RATIO, _DEFAULT_JITTER_RATIO))
+        if consecutive_failures > 0:
+            # 连续失败触发指数退避（60s -> 120s -> 240s -> 上限 300s）并叠加抖动防雪崩
+            exponent = min(consecutive_failures - 1, 10)
+            base_backoff = min(
+                max(float(interval), _MIN_BACKOFF_SECONDS) * (2**exponent),
+                _MAX_BACKOFF_SECONDS,
+            )
+            return min(_MAX_BACKOFF_SECONDS, max(1.0, base_backoff * (1.0 + jitter)))
+
+        # 正常轮询执行 ±15% 抖动，同时限制不超过源新鲜度安全边界，避免缓存失效空窗
+        delay = max(1.0, float(interval) * (1.0 + jitter))
+        ceiling = self._source_freshness_ceiling(alias)
+        if ceiling is not None:
+            freshness, timeout = ceiling
+            if freshness > 2.0:
+                safe_upper = max(1.0, min(freshness - max(1.0, timeout), freshness * 0.9))
+                delay = min(delay, safe_upper)
+        return max(1.0, delay)
+
     async def _poll_loop(self, adapter: BaseAdapter, interval: int) -> None:
+        consecutive_failures = 0
         while not self._stopping.is_set():
-            await self.poll_once(adapter)
+            succeeded = await self.poll_once(adapter)
+            if succeeded:
+                if consecutive_failures > 0:
+                    logger.info(
+                        "poll_recovered alias=%s previous_failures=%d",
+                        adapter.alias,
+                        consecutive_failures,
+                    )
+                consecutive_failures = 0
+            else:
+                consecutive_failures += 1
+            delay = self._compute_next_delay(adapter.alias, interval, consecutive_failures)
+            if not succeeded:
+                logger.warning(
+                    "poll_backoff alias=%s failures=%d next_delay_s=%.1f",
+                    adapter.alias,
+                    consecutive_failures,
+                    delay,
+                )
             try:
-                await asyncio.wait_for(self._stopping.wait(), timeout=interval)
+                await asyncio.wait_for(self._stopping.wait(), timeout=delay)
             except TimeoutError:
                 continue
 
