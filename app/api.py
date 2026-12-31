@@ -62,18 +62,40 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             f"frame-src {frame_src}; object-src 'none'; base-uri 'none'; "
             "form-action 'self'; frame-ancestors 'none'"
         )
+        self.ireloc_csp = (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "style-src 'self'; "
+            "img-src 'self' data: blob:; "
+            "media-src 'self' blob:; "
+            "connect-src 'self'; "
+            "frame-src 'none'; "
+            "object-src 'none'; "
+            "base-uri 'none'; "
+            "form-action 'self'; "
+            "frame-ancestors 'none'"
+        )
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store, max-age=0"
-        response.headers["Pragma"] = "no-cache"
-        response.headers["Expires"] = "0"
+        path = request.url.path
+        if response.status_code == 200 and path.startswith("/static/assets/ireloc/"):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+        else:
+            response.headers["Cache-Control"] = "no-store, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
-        response.headers["Content-Security-Policy"] = self.csp
+        if path in {"/ireloc", "/ireloc/"} or path.startswith(
+            ("/static/ireloc", "/static/assets/ireloc/")
+        ):
+            response.headers["Content-Security-Policy"] = self.ireloc_csp
+        else:
+            response.headers["Content-Security-Policy"] = self.csp
         return response
 
 
@@ -279,6 +301,7 @@ def create_app(
     app.add_middleware(SecurityHeadersMiddleware, settings=runtime_settings)
     app.add_middleware(SafeExceptionMiddleware)
     app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.state.settings = runtime_settings
     if initial_store is not None:
         app.state.store = initial_store
@@ -311,6 +334,14 @@ def create_app(
     async def register_guide() -> FileResponse:
         # 返回独立自注册美区账号教程页，复用站点统一安全响应头与 CSP 策略
         return FileResponse(STATIC_DIR / "register-guide.html")
+
+    @app.get("/ireloc", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/ireloc/", response_class=HTMLResponse, include_in_schema=False)
+    async def ireloc_guide() -> FileResponse:
+        guide_path = STATIC_DIR / "ireloc.html"
+        if not guide_path.is_file():
+            _raise(404, "not_found")
+        return FileResponse(guide_path, media_type="text/html; charset=utf-8")
 
     @app.get("/robots.txt", include_in_schema=False)
     async def robots() -> Response:

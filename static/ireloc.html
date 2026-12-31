@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0f12">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>iOS虚拟定位</title>
+  <link rel="stylesheet" href="/static/ireloc.css">
+</head>
+<body class="doc-body" data-layout="landscape">
+  <main class="doc-page">
+    <article class="doc-sheet">
+      <header class="doc-header">
+        <h1 id="docTitle" class="doc-title">iOS虚拟定位</h1>
+        <div id="layoutSwitcher" class="layout-switcher" role="tablist" aria-label="图解版式切换">
+          <button
+            id="layoutLandscapeBtn"
+            class="layout-tab is-active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            data-layout-target="landscape"
+          >横版图解</button>
+          <button
+            id="layoutPortraitBtn"
+            class="layout-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            data-layout-target="portrait"
+          >竖版图解</button>
+        </div>
+      </header>
+
+      <section id="guideTipHost" class="guide-tip-host" aria-label="看图小提示"></section>
+
+      <div id="chaptersHost" class="chapters-host"></div>
+    </article>
+  </main>
+
+  <div id="imageLightbox" class="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightboxCaption" hidden>
+    <div class="lightbox-bar">
+      <p id="lightboxCaption" class="lightbox-caption"></p>
+      <div class="lightbox-actions">
+        <button id="lightboxZoomBtn" class="lightbox-btn" type="button" aria-pressed="false">原图尺寸</button>
+        <button id="lightboxCloseBtn" class="lightbox-close" type="button" aria-label="关闭大图">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="lightboxStage" class="lightbox-stage">
+      <img id="lightboxImg" class="lightbox-img" alt="">
+    </div>
+  </div>
+
+  <script src="/static/ireloc-data.js" defer></script>
+  <script src="/static/ireloc.js" defer></script>
+</body>
+</html>
