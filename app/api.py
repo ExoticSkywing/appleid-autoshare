@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import mimetypes
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -37,6 +38,9 @@ from app.services.store import AsyncRedis, RedisStore
 from app.services.turnstile import TurnstileVerifier
 
 logger = logging.getLogger("app.api")
+# 精简版 Linux / Docker 镜像可能缺少系统 mime.types，显式注册现代静态资源 MIME 避免 nosniff 拦截
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("font/woff2", ".woff2")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 GENERIC_MESSAGES = {
     "rate_limited": "请求过于频繁",
